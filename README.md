@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/StickForge.App/Assets/Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
+<img src="Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
 
 # StickForge
 
