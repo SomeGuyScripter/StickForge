@@ -396,11 +396,11 @@ flowchart LR
 
 | Панель управления | Мониторинг |
 |:---:|:---:|
-| ![Панель управления](01-dashboard.png) | ![Мониторинг](02-monitoring.png) |
+| ![Панель управления](01-rudashboard.png) | ![Мониторинг](02-rumonitoring.png) |
 | **Калибровка** | **Настройки коррекции** |
-| ![Калибровка](03-calibration.png) | ![Настройки коррекции](04-correction-settings.png) |
+| ![Калибровка](03-rucalibration.png) | ![Настройки коррекции](04-rucorrection-settings.png) |
 | **Профили** | **Диагностика** |
-| ![Профили](05-profiles.png) | ![Диагностика](06-diagnostics.png) |
+| ![Профили](05-ruprofiles.png) | ![Диагностика](06-rudiagnostics.png) |
 
 ### 🚀 Начало работы
 
