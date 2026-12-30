@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
+<img src="src/StickForge.App/Assets/Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
 
 # StickForge
 
@@ -121,6 +121,17 @@ restart needed.
 
 ### 🚀 Getting started
 
+**Download** — grab `StickForge.App.exe` from the [latest release](../../releases/latest) (or from
+the `StickForge-win-x64` artifact of any CI run on the [Actions](../../actions) tab). That is the
+whole app in one file (~85 MB): no installer, and neither the .NET runtime nor the Windows App
+SDK runtime has to be installed — both are inside the exe, together with WinUI, the XAML and the
+EN/RU strings. Requirements: Windows 10 1809 (build 17763) or later, x64. On first start the exe
+unpacks itself into `%TEMP%\.net\StickForge.App` (~220 MB, takes a few seconds) and reuses that
+cache afterwards. The executable is not code-signed, so SmartScreen may show *Windows protected
+your PC* — pick *More info → Run anyway* (the SHA-256 is attached to the release). Only `bin/`
+and `obj/` contain the hundreds of loose build files; both are ignored by git, so a fresh clone
+of the repository holds sources only.
+
 **Requirements**
 
 * Windows 11 x64.
@@ -138,11 +149,55 @@ restart needed.
 dotnet build StickForge.slnx -c Debug -p:Platform=x64 -v:m --nologo
 ```
 
-**Run** (packaged WinUI 3 app; `dotnet run` registers a debug identity through the WinApp CLI)
+**Run** — StickForge is an unpackaged WinUI 3 app: just start the built executable (double-click in
+Explorer, or the command below). The Windows App SDK runtime is copied next to the exe, so neither
+Visual Studio nor a registered MSIX package is needed.
 
 ```powershell
+src\StickForge.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StickForge.App.exe
+
+# equivalent (builds if needed, then starts the same exe):
 dotnet run --project src\StickForge.App\StickForge.App.csproj -c Debug -p:Platform=x64 --no-build
 ```
+
+**Release (one file)** — a Release build produces exactly one executable, `dist\StickForge.App.exe`:
+
+```powershell
+# Release build (or Build Solution in Visual Studio, Release|x64): compiles, bundles the whole
+# app into dist\StickForge.App.exe and removes the intermediate loose files
+dotnet build src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+
+# easiest: double-click publish.cmd in the repository root (or run it from a terminal)
+publish.cmd
+
+# the same by hand:
+dotnet publish src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+
+# or the helper script (prints the size, then deletes the intermediate build output):
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-release.ps1
+```
+
+Afterwards the `dist\` folder contains only `StickForge.App.exe` (~85 MB): the .NET runtime, the
+Windows App SDK runtime, all DLLs and the XAML / EN+RU resources are bundled inside. On first start
+the exe unpacks itself into `%TEMP%\.net\StickForge.App` and reuses that cache afterwards. Copy the
+exe anywhere and double-click it.
+
+> **What are the ~300 files in `src\StickForge.App\bin\x64\Release\...\win-x64`?** They exist only
+> while a Release build is running: the compiler has to lay every DLL, `.winmd`, `.pri` and `.mui`
+> out on disk before the bundler can pack them into the exe. At the end of the build
+> (`_StickForgeBundleOnReleaseBuild` + `_StickForgeRemoveLooseReleaseOutput` in the csproj) the loose
+> files are bundled into `dist\StickForge.App.exe` and deleted, so only the single exe remains. They
+> stay behind only if the build was interrupted, or with `-p:StickForgeKeepLooseOutput=true`
+> (bundle, keep the loose files) / `-p:StickForgeBundleOnBuild=false` (no bundling; a hint is
+> printed). They are never in git (`bin/`, `obj/`, `dist/` are ignored). The only thing to distribute
+> is `dist\StickForge.App.exe`.
+
+The build is trimmed of everything StickForge does not use: only the
+WinUI component of the Windows App SDK is referenced (no Widgets/AI/ML/Search, no `onnxruntime.dll`
+/ `DirectML.dll`) and of the ~90 WinUI language folders only `en-us` and `ru-RU` are kept.
+`Debug` stays a normal loose-files build for fast iteration. Release is compiled ReadyToRun
+(faster start); adding `-p:PublishReadyToRun=false` shrinks the exe to ~66 MB at the cost of a
+slightly slower cold start.
 
 Closing the window hides StickForge to the system tray by default (the *Stay in the system tray*
 switch, `runInTray`): correction and the IPC server keep working in the background. The tray icon
@@ -154,7 +209,26 @@ click re-opens the window and has an **Exit** item.
 dotnet test tests\StickForge.Core.Tests\StickForge.Core.Tests.csproj -c Debug --nologo
 ```
 
-**App data** — `%LOCALAPPDATA%\Packages\4a72aa5b-54b3-4dc0-92bc-3ee39157a7b3_m4zktvcx1w1xm\LocalCache\Local\StickForge`
+**Publish to GitHub** — the repository is already initialised (branch `main`, no remote yet).
+Create an empty repository on github.com (no README, no `.gitignore`, no license) and push:
+
+```powershell
+git remote add origin https://github.com/<your-name>/<repo>.git
+git push -u origin main
+
+# the tag is the release: it triggers .github/workflows/release.yml, which builds the
+# single-file exe on a Windows runner and attaches dist\StickForge.App.exe and
+# StickForge.App.exe.sha256 to a GitHub Release named after the tag
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Every push to `main` also runs `.github/workflows/ci.yml` (build + 361 tests) and uploads the
+single-file exe as a build artifact (`StickForge-win-x64`). If the tag push ends with `403`,
+enable *Settings → Actions → General → Workflow permissions → Read and write* and
+re-run the workflow from the *Actions* tab.
+
+**App data** — `%LOCALAPPDATA%\StickForge`
 (`settings.json`, `profiles\*.json`, logs).
 
 ### 🔌 Input bridges
@@ -190,9 +264,12 @@ integration/steamvr           SteamVR input driver driver_stickforge.dll
 integration/alvr              ALVR bridge (Rust patch) + apply_patch.ps1
 docs/                         architecture, protocol, headset detection, ALVR research,
                               test plan, status history, screenshots
-scripts/                      ui_probe.ps1, smoke_shot.ps1, capture-screenshots.ps1
+scripts/                      ui_probe.ps1, smoke_shot.ps1, capture-screenshots.ps1,
+                              publish-release.ps1
+publish.cmd                   double-click: Release single-file build → dist\StickForge.App.exe
 StickForge.slnx               solution (Core, App, Tests, Probe)
-.github/workflows/ci.yml      GitHub Actions: build (Debug, x64) + Core tests
+.github/workflows/ci.yml      GitHub Actions: build (Debug, x64), Core tests, single-file artifact
+.github/workflows/release.yml GitHub Actions: tag v* → GitHub Release with StickForge.App.exe
 LICENSE                       MIT
 ```
 
@@ -204,6 +281,8 @@ LICENSE                       MIT
 * [docs/HEADSET_DETECTION.md](docs/HEADSET_DETECTION.md) — headset detection via ADB and SteamVR
   (ADB priority) and how auto profiles work.
 * [docs/ALVR_RESEARCH.md](docs/ALVR_RESEARCH.md) — ALVR input chain, interception point, alternatives.
+* [docs/QUEST_STANDALONE.md](docs/QUEST_STANDALONE.md) — Meta Quest 3 standalone: what is possible and an OpenXR layer prototype plan (in Russian).
+* [docs/QUEST_MOBILE.md](docs/QUEST_MOBILE.md) — StickForge Mobile: a Windows ADB companion for Quest — headset status, app list with icons, and the plan for installing our OpenXR layer into games (in Russian).
 * [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — what is really verified, what is covered only by tests,
   what is not verified.
 * [docs/STATUS.md](docs/STATUS.md) — history of checks and fixes (in Russian).
@@ -214,8 +293,16 @@ LICENSE                       MIT
 
 ### ✅ Status & limitations
 
-* Build (Debug, x64): **0 errors / 0 warnings**; Core tests: **361/361**. The same commands run in CI
-  (`.github/workflows/ci.yml`, GitHub Actions `windows-latest`).
+* Build (Debug, x64): **0 errors / 0 warnings**; Release (x64): **0 errors / 0 warnings**; Core tests:
+  **361/361** (Debug and Release). The same commands run in CI (`.github/workflows/ci.yml`, GitHub
+  Actions `windows-latest`).
+* Unpackaged app: `StickForge.App.exe` starts standalone (no Visual Studio, no MSIX registration
+  needed) — the Windows App SDK runtime is copied next to the executable.
+* Release output: a single `dist\StickForge.App.exe` (~85 MB, compressed single-file). A Release
+  build (`dotnet build ... -c Release -p:Platform=x64`, or Build Solution in Visual Studio,
+  Release|x64) bundles everything and deletes the intermediate loose files itself, so only the one
+  exe remains; `dotnet publish`, `scripts\publish-release.ps1` and `publish.cmd` do the same —
+  see *Release (one file)* above.
 * Active correction needs an input bridge (SteamVR driver or ALVR bridge). Without a bridge
   StickForge only observes through OpenVR (read-only) — charts, calibration and preview still work.
 * StickForge is a Windows app: it does not install anything on the headset and does not change the
@@ -335,6 +422,17 @@ flowchart LR
 
 ### 🚀 Начало работы
 
+**Скачать** — взять `StickForge.App.exe` из [последнего релиза](../../releases/latest) (или из
+артефакта `StickForge-win-x64` любого прогона CI на вкладке [Actions](../../actions)). Это всё
+приложение в одном файле (~85 МБ): установщик не нужен, ни .NET Runtime, ни Windows App SDK
+Runtime ставить не надо — и то и другое внутри exe, вместе с WinUI, XAML и строками EN/RU.
+Требования: Windows 10 1809 (сборка 17763) или новее, x64. При первом запуске exe распаковывает
+себя в `%TEMP%\.net\StickForge.App` (~220 МБ, несколько секунд) и дальше переиспользует этот
+кэш. Код не подписан, поэтому SmartScreen может показать *Windows защитила ваш компьютер* —
+выберите *Подробнее → Выполнить в любом случае* (SHA-256 приложен к релизу). Ровно те сотни
+свободных файлов лежат только в `bin/` и `obj/`; оба каталога в `.gitignore`, так что свежий
+клон репозитория содержит лишь исходники.
+
 **Требования**
 
 * Windows 11 x64.
@@ -352,12 +450,55 @@ flowchart LR
 dotnet build StickForge.slnx -c Debug -p:Platform=x64 -v:m --nologo
 ```
 
-**Запуск** (упакованное WinUI 3-приложение; `dotnet run` регистрирует debug-идентичность через
-WinApp CLI)
+**Запуск** — StickForge — неупакованное WinUI 3-приложение: достаточно запустить собранный exe
+(двойным кликом в Проводнике или командой ниже). Runtime Windows App SDK копируется рядом с exe,
+поэтому ни Visual Studio, ни зарегистрированный MSIX-пакет не нужны.
 
 ```powershell
+src\StickForge.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StickForge.App.exe
+
+# то же самое (при необходимости соберёт и запустит тот же exe):
 dotnet run --project src\StickForge.App\StickForge.App.csproj -c Debug -p:Platform=x64 --no-build
 ```
+
+**Release (один файл)** — сборка Release сама собирает один исполняемый файл `dist\StickForge.App.exe`:
+
+```powershell
+# сборка Release (или Build Solution в Visual Studio, Release|x64): компилирует, упаковывает всё
+# приложение в dist\StickForge.App.exe и удаляет промежуточную россыпь файлов
+dotnet build src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+
+# проще всего: двойной клик по publish.cmd в корне репозитория (или запустить из терминала)
+publish.cmd
+
+# то же самое вручную:
+dotnet publish src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+
+# или вспомогательный скрипт (печатает размер, затем удаляет промежуточный вывод сборки):
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-release.ps1
+```
+
+После этого в папке `dist\` лежит только `StickForge.App.exe` (~85 МБ): runtime .NET, runtime
+Windows App SDK, все DLL и XAML-ресурсы / ресурсы EN+RU упакованы внутрь. При первом запуске exe
+распаковывает себя в `%TEMP%\.net\StickForge.App` и дальше переиспользует этот кэш. Файл можно
+скопировать куда угодно и запустить двойным кликом.
+
+> **А что за ~300 файлов в `src\StickForge.App\bin\x64\Release\...\win-x64`?** Они есть только во
+> время сборки Release: компилятор обязан разложить все DLL, `.winmd`, `.pri` и `.mui` на диске,
+> прежде чем упаковщик соберёт из них один файл. В конце сборки
+> (`_StickForgeBundleOnReleaseBuild` + `_StickForgeRemoveLooseReleaseOutput` в csproj) файлы
+> упаковываются в `dist\StickForge.App.exe` и удаляются, так что остаётся только один exe. Они
+> остаются, только если сборку прервать, или с `-p:StickForgeKeepLooseOutput=true` (упаковать,
+> файлы оставить) / `-p:StickForgeBundleOnBuild=false` (не упаковывать; печатается напоминание).
+> В git они не попадают (`bin/`, `obj/`, `dist/` в `.gitignore`). Раздавать нужно только
+> `dist\StickForge.App.exe`.
+
+Из сборки выброшено всё, что StickForge не
+использует: подключён только компонент WinUI из Windows App SDK (без Widgets/AI/ML/Search, без
+`onnxruntime.dll` / `DirectML.dll`), а из ~90 языковых папок WinUI оставлены только `en-us` и
+`ru-RU`. `Debug` остаётся обычной сборкой с россыпью файлов для быстрой итерации. Release собран
+с ReadyToRun (быстрее старт); с `-p:PublishReadyToRun=false` exe весит ~66 МБ, но холодный старт
+чуть медленнее.
 
 По умолчанию закрытие окна скрывает StickForge в системный трей (переключатель «Оставаться в
 системном трее», `runInTray`): коррекция и IPC-сервер продолжают работать в фоне. Клик по значку
@@ -369,7 +510,26 @@ dotnet run --project src\StickForge.App\StickForge.App.csproj -c Debug -p:Platfo
 dotnet test tests\StickForge.Core.Tests\StickForge.Core.Tests.csproj -c Debug --nologo
 ```
 
-**Данные приложения** — `%LOCALAPPDATA%\Packages\4a72aa5b-54b3-4dc0-92bc-3ee39157a7b3_m4zktvcx1w1xm\LocalCache\Local\StickForge`
+**Выкладка на GitHub** — репозиторий уже инициализирован (ветка `main`, remote ещё не задан).
+Создайте пустой репозиторий на github.com (без README, `.gitignore` и лицензии) и отправьте код:
+
+```powershell
+git remote add origin https://github.com/<ваш-ник>/<репозиторий>.git
+git push -u origin main
+
+# тег — это релиз: запускает .github/workflows/release.yml, который собирает
+# однофайловый exe на Windows-ранере и прикрепляет dist\StickForge.App.exe
+# и StickForge.App.exe.sha256 к GitHub Release с именем тега
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Каждый push в `main` также запускает `.github/workflows/ci.yml` (сборка + 361 тест) и
+загружает однофайловый exe как артефакт сборки (`StickForge-win-x64`). Если push тега
+завершил сборку с `403`, включите *Settings → Actions → General → Workflow permissions →
+Read and write* и перезапустите workflow на вкладке *Actions*.
+
+**Данные приложения** — `%LOCALAPPDATA%\StickForge`
 (`settings.json`, `profiles\*.json`, журналы).
 
 ### 🔌 Мосты ввода
@@ -405,9 +565,12 @@ integration/steamvr           драйвер ввода SteamVR driver_stickforg
 integration/alvr              мост ALVR (Rust-патч) + apply_patch.ps1
 docs/                         архитектура, протокол, детекция шлема, исследование ALVR,
                               план проверок, история статуса, скриншоты
-scripts/                      ui_probe.ps1, smoke_shot.ps1, capture-screenshots.ps1
+scripts/                      ui_probe.ps1, smoke_shot.ps1, capture-screenshots.ps1,
+                              publish-release.ps1
+publish.cmd                   двойной клик: Release в один файл → dist\StickForge.App.exe
 StickForge.slnx               решение (Core, App, Tests, Probe)
-.github/workflows/ci.yml      GitHub Actions: сборка (Debug, x64) + тесты Core
+.github/workflows/ci.yml      GitHub Actions: сборка (Debug, x64), тесты Core, однофайловый артефакт
+.github/workflows/release.yml GitHub Actions: тег v* → GitHub Release с StickForge.App.exe
 LICENSE                       MIT
 ```
 
@@ -420,6 +583,10 @@ LICENSE                       MIT
   (приоритет ADB) и как работают авто-профили.
 * [docs/ALVR_RESEARCH.md](docs/ALVR_RESEARCH.md) — исследование цепочки ввода ALVR, точка
   перехвата, альтернативы.
+* [docs/QUEST_STANDALONE.md](docs/QUEST_STANDALONE.md) — Meta Quest 3 standalone: что возможно и
+  план прототипа OpenXR-слоя.
+* [docs/QUEST_MOBILE.md](docs/QUEST_MOBILE.md) — StickForge Mobile: Windows-компаньон для Quest
+  по ADB — статус шлема, список приложений с иконками и план установки нашего OpenXR-слоя в игры.
 * [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — что реально проверено, что только тестами, что не
   проверено.
 * [docs/STATUS.md](docs/STATUS.md) — история проверок и исправлений.
@@ -430,8 +597,16 @@ LICENSE                       MIT
 
 ### ✅ Статус и ограничения
 
-* Сборка (Debug, x64): **0 ошибок / 0 предупреждений**; тесты Core: **361/361**. Те же команды выполняет CI
-  (`.github/workflows/ci.yml`, GitHub Actions `windows-latest`).
+* Сборка (Debug, x64): **0 ошибок / 0 предупреждений**; Release (x64): **0 ошибок / 0 предупреждений**;
+  тесты Core: **361/361** (Debug и Release). Те же команды выполняет CI (`.github/workflows/ci.yml`,
+  GitHub Actions `windows-latest`).
+* Приложение неупакованное: `StickForge.App.exe` запускается самостоятельно (без Visual Studio и без
+  регистрации MSIX-пакета) — runtime Windows App SDK копируется рядом с exe.
+* Релизный вывод — один файл `dist\StickForge.App.exe` (~85 МБ, сжатый single-file). Сборка Release
+  (`dotnet build ... -c Release -p:Platform=x64` или Build Solution в Visual Studio, Release|x64)
+  сама упаковывает приложение и удаляет промежуточные loose-файлы, так что остаётся только один
+  exe; `dotnet publish`, `scripts\publish-release.ps1` и `publish.cmd` делают то же самое — см.
+  «Release (один файл)» выше.
 * Для активной коррекции нужен мост ввода (драйвер SteamVR или мост ALVR). Без моста StickForge
   работает в режиме наблюдения OpenVR (только чтение) — графики, калибровка и предпросмотр
   работают.
