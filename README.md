@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/StickForge.App/Assets/Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
+<img src="Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
 
 # StickForge
 
@@ -113,11 +113,11 @@ restart needed.
 
 | Dashboard | Live monitoring |
 |:---:|:---:|
-| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Live monitoring](docs/screenshots/02-monitoring.png) |
+| ![Dashboard](01-dashboard.png) | ![Live monitoring](02-monitoring.png) |
 | **Calibration** | **Correction settings** |
-| ![Calibration](docs/screenshots/03-calibration.png) | ![Correction settings](docs/screenshots/04-correction-settings.png) |
+| ![Calibration](03-calibration.png) | ![Correction settings](04-correction-settings.png) |
 | **Profiles** | **Diagnostics** |
-| ![Profiles](docs/screenshots/05-profiles.png) | ![Diagnostics](docs/screenshots/06-diagnostics.png) |
+| ![Profiles](05-profiles.png) | ![Diagnostics](06-diagnostics.png) |
 
 ### 🚀 Getting started
 
@@ -140,7 +140,7 @@ of the repository holds sources only.
 * Optional, only to build the input bridges: MSVC with the C++ toolset and Windows SDK (SteamVR
   driver — MinHook and `openvr_driver.h` are already in `integration/steamvr/third_party`); Rust
   (rustup), ALVR v20.14.1 sources, FFmpeg and libclang (ALVR bridge — see
-  [integration/alvr/README.md](integration/alvr/README.md)). StickForge itself needs none of this:
+  [ALVRIntegration.md](ALVRIntegration.md)). StickForge itself needs none of this:
   a prebuilt `driver_stickforge.dll` is already in `integration/steamvr/driver`.
 
 **Build**
@@ -244,10 +244,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File integration\steamvr\install.
 
 The driver is copied to `%LOCALAPPDATA%\StickForge\steamvr\driver` and registered in
 `openvrpaths.vrpath`; SteamVR picks it up on the next start. Uninstall: `integration\steamvr\uninstall.ps1`.
-See [integration/steamvr/README.md](integration/steamvr/README.md).
+See [SteamIntegration.md](SteamIntegration.md).
 
 **ALVR bridge** — patch and rebuild the ALVR server driver, see
-[integration/alvr/README.md](integration/alvr/README.md) (`integration/alvr/apply_patch.ps1`).
+[ALVRIntegration.md](ALVRIntegration.md) (`integration/alvr/apply_patch.ps1`).
 
 ### 📁 Repository layout
 
@@ -275,21 +275,21 @@ LICENSE                       MIT
 
 ### 📚 Documentation
 
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, data flow, algorithm, threads,
+* [ARCHITECTURE.md](ARCHITECTURE.md) — components, data flow, algorithm, threads,
   reliability, storage, UI, RU/EN localization, limitations.
-* [docs/PROTOCOL.md](docs/PROTOCOL.md) — binary protocol bridge ↔ StickForge (TCP 127.0.0.1:39531).
-* [docs/HEADSET_DETECTION.md](docs/HEADSET_DETECTION.md) — headset detection via ADB and SteamVR
+* [PROTOCOL.md](PROTOCOL.md) — binary protocol bridge ↔ StickForge (TCP 127.0.0.1:39531).
+* [HEADSET_DETECTION.md](HEADSET_DETECTION.md) — headset detection via ADB and SteamVR
   (ADB priority) and how auto profiles work.
-* [docs/ALVR_RESEARCH.md](docs/ALVR_RESEARCH.md) — ALVR input chain, interception point, alternatives.
-* [docs/QUEST_STANDALONE.md](docs/QUEST_STANDALONE.md) — Meta Quest 3 standalone: what is possible and an OpenXR layer prototype plan (in Russian).
-* [docs/QUEST_MOBILE.md](docs/QUEST_MOBILE.md) — StickForge Mobile: a Windows ADB companion for Quest — headset status, app list with icons, and the plan for installing our OpenXR layer into games (in Russian).
-* [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — what is really verified, what is covered only by tests,
+* [ALVR_RESEARCH.md](ALVR_RESEARCH.md) — ALVR input chain, interception point, alternatives.
+* [QUEST_STANDALONE.md](QUEST_STANDALONE.md) — Meta Quest 3 standalone: what is possible and an OpenXR layer prototype plan (in Russian).
+* [QUEST_MOBILE.md](QUEST_MOBILE.md) — StickForge Mobile: a Windows ADB companion for Quest — headset status, app list with icons, and the plan for installing our OpenXR layer into games (in Russian).
+* [TEST_PLAN.md](TEST_PLAN.md) — what is really verified, what is covered only by tests,
   what is not verified.
-* [docs/STATUS.md](docs/STATUS.md) — history of checks and fixes (in Russian).
-* [integration/alvr/README.md](integration/alvr/README.md) — ALVR bridge: patch, build, revert.
-* [integration/steamvr/README.md](integration/steamvr/README.md) — SteamVR input driver: build,
+* [STATUS.md](STATUS.md) — history of checks and fixes (in Russian).
+* [ALVRIntegration.md](ALVRIntegration.md) — ALVR bridge: patch, build, revert.
+* [SteamIntegration.md](SteamIntegration.md) — SteamVR input driver: build,
   install, interception, guard against double correction, limitations.
-* [docs/screenshots/README.md](docs/screenshots/README.md) — how to capture the screenshots.
+* [SCREENSHOTS.md](SCREENSHOTS.md) — how to capture the screenshots.
 
 ### ✅ Status & limitations
 
@@ -309,25 +309,7 @@ LICENSE                       MIT
   headset/ALVR dead zone settings. The virtual dead zones (zone 1 / zone 2) live in StickForge and
   work on the PC side, while only the stick X/Y values going to the game are replaced.
 * The detailed, honest history of what was verified and what was not is in
-  [docs/STATUS.md](docs/STATUS.md) and [docs/TEST_PLAN.md](docs/TEST_PLAN.md) (both in Russian).
-
-### 📄 License
-
-[MIT](LICENSE) © 2026 someb. The SteamVR driver bundles MinHook (BSD 2-Clause, see
-`integration/steamvr/third_party/minhook/LICENSE.txt`) and the OpenVR driver header
-(`openvr_driver.h`, which carries the Valve copyright notice; OpenVR itself is published by
-Valve under the BSD 3-Clause license).
-
----
-
-## 🇷🇺 Русский
-
-**StickForge** — приложение для Windows, которое исправляет дрифт аналоговых стиков
-VR-контроллеров (проверялось на Meta Quest 3 через ALVR + SteamVR, но работает с любым шлемом и
-любым драйвером контроллеров SteamVR). Оно перехватывает исходный аналоговый ввод стиков,
-анализирует его, компенсирует физический дрейф и передаёт в SteamVR / игру только
-скорректированные координаты. Кнопки, триггеры, хват, touch/click, трекинг, позиция, ориентация
-и вибрация не меняются.
+  [STATUS.md](STATUS.md) and [TEST_PLAN.md](TEST_PLAN.md) (both in Russian).
 
 ### ⚙️ Как это работает
 
@@ -409,16 +391,16 @@ flowchart LR
 > [!NOTE]
 > PNG-файлов в репозитории пока нет. Снимите их один раз на машине с запущенным StickForge:
 > `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture-screenshots.ps1`
-> (подробности: [docs/screenshots/README.md](docs/screenshots/README.md)). Как только файлы
+> (подробности: [SCREENSHOTS.md](SCREENSHOTS.md)). Как только файлы
 > появятся в `docs/screenshots/`, картинки ниже отобразятся автоматически.
 
 | Панель управления | Мониторинг |
 |:---:|:---:|
-| ![Панель управления](docs/screenshots/01-dashboard.png) | ![Мониторинг](docs/screenshots/02-monitoring.png) |
+| ![Панель управления](01-dashboard.png) | ![Мониторинг](02-monitoring.png) |
 | **Калибровка** | **Настройки коррекции** |
-| ![Калибровка](docs/screenshots/03-calibration.png) | ![Настройки коррекции](docs/screenshots/04-correction-settings.png) |
+| ![Калибровка](03-calibration.png) | ![Настройки коррекции](04-correction-settings.png) |
 | **Профили** | **Диагностика** |
-| ![Профили](docs/screenshots/05-profiles.png) | ![Диагностика](docs/screenshots/06-diagnostics.png) |
+| ![Профили](05-profiles.png) | ![Диагностика](06-diagnostics.png) |
 
 ### 🚀 Начало работы
 
@@ -441,7 +423,7 @@ Runtime ставить не надо — и то и другое внутри ex
 * Необязательно, только для сборки мостов ввода: MSVC с C++ toolset и Windows SDK (драйвер
   SteamVR — MinHook и `openvr_driver.h` уже лежат в `integration/steamvr/third_party`); Rust
   (rustup), исходники ALVR v20.14.1, FFmpeg и libclang (мост ALVR — см.
-  [integration/alvr/README.md](integration/alvr/README.md)). Для самого StickForge ничего из
+  [ALVRIntegration.md](ALVRIntegration.md)). Для самого StickForge ничего из
   этого не нужно: готовый `driver_stickforge.dll` уже лежит в `integration/steamvr/driver`.
 
 **Сборка**
@@ -545,10 +527,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File integration\steamvr\install.
 
 Драйвер копируется в `%LOCALAPPDATA%\StickForge\steamvr\driver` и регистрируется в
 `openvrpaths.vrpath`; SteamVR подхватывает его при следующем запуске. Удаление:
-`integration\steamvr\uninstall.ps1`. Подробности — [integration/steamvr/README.md](integration/steamvr/README.md).
+`integration\steamvr\uninstall.ps1`. Подробности — [SteamIntegration.md](SteamIntegration.md).
 
 **Мост ALVR** — пропатчить и пересобрать server-драйвер ALVR, см.
-[integration/alvr/README.md](integration/alvr/README.md) (`integration/alvr/apply_patch.ps1`).
+[ALVRIntegration.md](ALVRIntegration.md) (`integration/alvr/apply_patch.ps1`).
 
 ### 📁 Структура репозитория
 
@@ -576,24 +558,24 @@ LICENSE                       MIT
 
 ### 📚 Документация
 
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — компоненты, поток данных, алгоритм, потоки,
+* [ARCHITECTURE.md](ARCHITECTURE.md) — компоненты, поток данных, алгоритм, потоки,
   надёжность, хранилище, интерфейс, локализация RU/EN, ограничения.
-* [docs/PROTOCOL.md](docs/PROTOCOL.md) — бинарный протокол мост ↔ StickForge (TCP 127.0.0.1:39531).
-* [docs/HEADSET_DETECTION.md](docs/HEADSET_DETECTION.md) — как определяется шлем по ADB и SteamVR
+* [PROTOCOL.md](PROTOCOL.md) — бинарный протокол мост ↔ StickForge (TCP 127.0.0.1:39531).
+* [HEADSET_DETECTION.md](HEADSET_DETECTION.md) — как определяется шлем по ADB и SteamVR
   (приоритет ADB) и как работают авто-профили.
-* [docs/ALVR_RESEARCH.md](docs/ALVR_RESEARCH.md) — исследование цепочки ввода ALVR, точка
+* [ALVR_RESEARCH.md](ALVR_RESEARCH.md) — исследование цепочки ввода ALVR, точка
   перехвата, альтернативы.
-* [docs/QUEST_STANDALONE.md](docs/QUEST_STANDALONE.md) — Meta Quest 3 standalone: что возможно и
+* [QUEST_STANDALONE.md](QUEST_STANDALONE.md) — Meta Quest 3 standalone: что возможно и
   план прототипа OpenXR-слоя.
-* [docs/QUEST_MOBILE.md](docs/QUEST_MOBILE.md) — StickForge Mobile: Windows-компаньон для Quest
+* [QUEST_MOBILE.md](QUEST_MOBILE.md) — StickForge Mobile: Windows-компаньон для Quest
   по ADB — статус шлема, список приложений с иконками и план установки нашего OpenXR-слоя в игры.
-* [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — что реально проверено, что только тестами, что не
+* [TEST_PLAN.md](TEST_PLAN.md) — что реально проверено, что только тестами, что не
   проверено.
-* [docs/STATUS.md](docs/STATUS.md) — история проверок и исправлений.
-* [integration/alvr/README.md](integration/alvr/README.md) — мост ALVR: патч, сборка, откат.
-* [integration/steamvr/README.md](integration/steamvr/README.md) — драйвер ввода SteamVR: сборка,
+* [STATUS.md](STATUS.md) — история проверок и исправлений.
+* [ALVRIntegration.md](ALVRIntegration.md) — мост ALVR: патч, сборка, откат.
+* [SteamIntegration.md](SteamIntegration.md) — драйвер ввода SteamVR: сборка,
   установка, перехват, guard против двойной коррекции, ограничения.
-* [docs/screenshots/README.md](docs/screenshots/README.md) — как снять скриншоты.
+* [SCREENSHOTS.md](SCREENSHOTS.md) — как снять скриншоты.
 
 ### ✅ Статус и ограничения
 
@@ -614,11 +596,4 @@ LICENSE                       MIT
   мёртвой зоны в шлеме/ALVR. Виртуальные мёртвые зоны (зона 1 / зона 2) задаются в StickForge и
   работают на стороне ПК: подменяются только значения X/Y стика, которые уходят в игру.
 * Подробная честная история того, что проверено, а что нет, — в
-  [docs/STATUS.md](docs/STATUS.md) и [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
-
-### 📄 Лицензия
-
-[MIT](LICENSE) © 2026 someb. В составе драйвера SteamVR используются MinHook (BSD 2-Clause, см.
-`integration/steamvr/third_party/minhook/LICENSE.txt`) и заголовок драйвера OpenVR
-(`openvr_driver.h` с уведомлением об авторских правах Valve; сам OpenVR публикуется Valve под
-лицензией BSD 3-Clause).
+  [STATUS.md](STATUS.md) и [TEST_PLAN.md](TEST_PLAN.md).
