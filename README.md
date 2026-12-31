@@ -1,715 +1,349 @@
 <div align="center">
 
-<img src="src/StickForge.App/Assets/Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
+<img src="./Square150x150Logo.scale-200.png" alt="StickForge" width="120" />
 
 # StickForge
 
-**VR controller stick drift correction for SteamVR — Windows 11 · WinUI 3 · .NET 10**
+**VR controller stick drift correction for SteamVR — Windows · WinUI 3 · .NET 10**
 
 [English](#-english) · [Русский](#-русский)
 
-[![Windows 11](https://img.shields.io/badge/Windows-11%20x64-0078D4?logo=windows11&logoColor=white)](#)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](#)
-[![C#](https://img.shields.io/badge/C%23-WinUI%203-512BD4?logo=csharp&logoColor=white)](#)
-[![SteamVR / OpenVR](https://img.shields.io/badge/SteamVR-OpenVR-1b2838?logo=steam&logoColor=white)](#)
+[![Windows](https://img.shields.io/badge/Windows-x64-0078D4?logo=windows11&logoColor=white)](#)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](#)
+[![WinUI 3](https://img.shields.io/badge/UI-WinUI%203-512BD4?logo=windows)](#)
+[![SteamVR](https://img.shields.io/badge/SteamVR-OpenVR-1b2838?logo=steam&logoColor=white)](#)
 [![ALVR](https://img.shields.io/badge/ALVR-bridge-2f7d32)](#)
-[![Tests](https://img.shields.io/badge/tests-545%2F545-brightgreen)](#)
-[![Build](https://img.shields.io/badge/build-0%20errors%20%2F%200%20warnings-brightgreen)](#)
+[![Tests](https://img.shields.io/badge/recorded%20tests-545%2F545-brightgreen)](#)
 
 </div>
+
+> [!IMPORTANT]
+> **Repository snapshot note:** the current public `main` branch contains this README, technical documentation, screenshots, the logo, the license, and a downloadable Windows ZIP package. It does **not** contain the application source tree, solution file, test projects, integration binaries/scripts, or GitHub Actions workflow files described in some development notes. Cloning this branch alone is therefore not enough to rebuild the application.
 
 ---
 
 ## 🇬🇧 English
 
-**StickForge** is a Windows app that fixes analog stick drift of VR controllers (tested with
-Meta Quest 3 through ALVR + SteamVR, but it works with any SteamVR headset/controller driver).
-It intercepts the raw analog stick input, analyses it, compensates physical drift and passes
-only the corrected coordinates to SteamVR / the game. Buttons, triggers, grip, touch/click,
-tracking, pose and haptics are left untouched.
+**StickForge** is a Windows application for correcting analog stick drift in VR controllers. It was tested with Meta Quest 3 through ALVR + SteamVR and is designed around SteamVR controller drivers, so ALVR is not required when using the dedicated SteamVR input driver.
+
+StickForge processes the analog X/Y coordinates of the sticks and can compensate for physical drift before the values reach a game. Buttons, triggers, grip, touch/click, tracking, pose, and haptics are not intended to be modified by the correction pipeline.
 
 ### ⚙️ How it works
 
 ```mermaid
 flowchart LR
-    A["VR controllers"] --> B["Input bridge<br/>SteamVR driver or ALVR bridge"]
-    B -- "TCP 127.0.0.1:39531<br/>raw X/Y (36 bytes)" --> C["StickForge<br/>median → One Euro → drift compensation<br/>→ dead zone 1 → hold zone 2"]
-    C -- "corrected X/Y (32 bytes)" --> B
+    A["VR controllers"] --> B["Input bridge\nSteamVR driver or ALVR bridge"]
+    B -- "Raw X/Y over TCP\n127.0.0.1:39531" --> C["StickForge\nFiltering and drift correction"]
+    C -- "Corrected X/Y" --> B
     B --> D["SteamVR → game"]
-    E["SteamVR OpenVR<br/>(read-only observation)"] -. "live sticks for charts" .-> C
+    E["OpenVR observation\nread-only"] -. "Live stick values" .-> C
 ```
 
-1. **Input bridge** — raw stick X/Y values are sent to StickForge over loopback TCP
-   (`127.0.0.1:39531`, 36-byte request / 32-byte response, magic `SFR1`). Either bridge is enough:
-   - **SteamVR input driver** `driver_stickforge.dll` (`integration/steamvr`) — a regular external
-     SteamVR server driver. It hooks `IVRDriverInput` in `vrserver.exe` (MinHook) and replaces the
-     stick axes in `UpdateScalarComponent`. Works with any headset and any controller driver; ALVR
-     is not required.
-   - **ALVR bridge** (`integration/alvr`) — a patched ALVR server driver (`stickforge_bridge.rs`).
-
-   If both are loaded, the ALVR bridge disables itself (double-correction guard), so correction is
-   never applied twice.
-2. **Correction (Core)** — median filter → One Euro → drift compensation with adaptive centre →
-   direction-dependent range normalisation (24 sectors) → sensitivity → dead zone (zone 1) →
-   response curve → **hold** (“dead zone 2.0”).
-3. **Back to the game** — the corrected X/Y value replaces the raw one.
-4. **Fail-open** — if StickForge is not running or does not answer in time (15 ms per frame,
-   60 ms on the first exchange), the raw value goes to SteamVR.
-5. **OpenVR observation (read-only)** — when no bridge is connected, StickForge still shows the
-   live sticks through `IVRSystem::GetControllerState`: charts, calibration and preview work, but
-   nothing is written to SteamVR (this is shown in the UI and the log).
+1. **Input bridge** — raw stick coordinates are sent to StickForge over loopback TCP at `127.0.0.1:39531`. The documented protocol uses the `SFR1` magic value, a 36-byte request, and a 32-byte response. See [PROTOCOL.md](PROTOCOL.md).
+2. **Correction** — StickForge processes each stick independently using filtering, drift compensation, range normalisation, sensitivity, dead-zone handling, and the response curve.
+3. **Return to SteamVR** — the bridge substitutes the corrected X/Y values before they reach the game.
+4. **Fail-open behaviour** — if the correction service is unavailable or does not respond in time, the bridge is designed to pass the raw value through instead of blocking controller input.
+4. **Fail-open timing** — the documented bridge uses a 15 ms per-frame response limit and a longer 60 ms allowance for the first exchange.
+5. **Read-only observation** — without an input bridge, StickForge can observe controller state through OpenVR. In this mode, charts, calibration, and preview can work, but StickForge does not write corrected input back into SteamVR.
 
 ### 🎮 Modes
 
-| Mode | What it does |
+| Mode | Behaviour |
 |---|---|
-| **Passthrough** | Raw input goes to SteamVR unchanged; StickForge only observes. |
-| **Correction Preview** | The full correction pipeline runs and the forecast is drawn in the UI, but the **raw** value is sent to SteamVR. |
-| **Active Correction** | The **corrected** value is sent to SteamVR. |
-| **Emergency Bypass** | Instant return to raw input (emergency switch). |
+| **Passthrough** | Sends raw input unchanged; StickForge only observes it. |
+| **Correction Preview** | Runs the correction pipeline and displays the predicted result, but sends the raw value to SteamVR. |
+| **Active Correction** | Sends the corrected stick coordinates to SteamVR. |
+| **Emergency Bypass** | Immediately returns to raw input. |
 
 ### 🧮 Correction pipeline
 
-Left and right sticks are tuned separately.
+The left and right sticks are configured independently.
 
-| Stage | What it does |
+| Stage | Purpose |
 |---|---|
-| Median filter + One Euro | removes jitter and smooths the signal with low latency |
-| Drift compensation | subtracts the calibrated centre × compensation strength; the adaptive centre follows slow drift without learning from intentional moves |
-| Range normalisation | 24-direction map: full tilt in any direction reaches the edge (1.0) |
-| Sensitivity | scales the stick gain |
-| Dead zone — **zone 1** (yellow) | values inside the dead zone become zero: the stick does not drift at rest |
-| Response curve | linear / exponential stick response |
-| Hold — **zone 2** (pink, “dead zone 2.0”) | once the stick has left the dead zone, the last corrected position is kept while the stick drifts back inside the zone but the finger is still on it. Release happens **in the same frame** as the raw sample returns inside the release radius (`HoldCenterRadius`), so there is no stale value after a quick release. Both radii are adjustable and drawn on the stick chart and on the response curve. |
+| Median filter + One Euro filter | Reduces noisy samples and jitter while keeping latency low. |
+| Drift compensation | Subtracts the calibrated centre multiplied by the compensation strength. The adaptive centre follows slow drift without learning from intentional stick movement. |
+| Range normalisation | Uses a 24-direction map so a full tilt in any direction can reach the edge of the output range. |
+| Sensitivity | Adjusts stick gain. |
+| Dead zone — **zone 1** | Values inside the configured dead zone are treated as zero. |
+| Response curve | Shapes the response, for example with a linear or exponential curve. |
+| Hold — **zone 2** | Can preserve the last corrected position while the raw stick drifts back inside the dead zone, provided the stick has not returned to its release radius. The release radius is configurable. |
 
-### 🎧 Headset detection & auto profiles
+The hold stage keeps the last corrected position while the stick moves back inside zone 1, provided the finger is still on the stick and the raw sample has not returned inside the configured release radius (`HoldCenterRadius`). Release is determined from the raw sample in the same frame, avoiding a stale value after a quick release. The two zones are visualised in the stick chart and response-curve view. Their radii can be tuned separately for the left and right sticks.
 
-* **Two sources** — **ADB** (`adb devices -l` + `adb shell getprop` → e.g. “Meta Quest 3”,
-  key `adb:<serial>`) and **SteamVR** (`vrserver.txt`, `steamvr.vrsettings` → `LastKnown`,
-  `openvrpaths.vrpath`, the `vrserver` process). ALVR is not used for detection.
-* **ADB wins** when both sources see a headset.
-* **One physical headset — one auto profile**: key aliases (`deviceAliases`) link the ADB key and
-  the SteamVR/ALVR key of the same headset (streaming drivers `alvr`, `virtualdesktop`, `vrdesktop`
-  are linked; direct PC headsets are not). A SteamVR profile is rebound to the ADB key when ADB
-  appears, and legacy duplicates are merged on first apply — the profile with user tuning survives,
-  otherwise the active one (`HeadsetProfiles.PickMergeSurvivor`).
-* Auto profiles can be switched off. In the **Profiles** page you can create, duplicate, rename,
-  activate, export and import (JSON) profiles.
+### 🎧 Headset detection and automatic profiles
 
-### 📱 StickForge Mobile (Meta Quest companion)
+StickForge documents two headset-detection sources:
 
-`src/StickForge.App.Mobile` is a WinUI 3 companion that talks to a Meta Quest over ADB:
+- **ADB** — uses `adb devices -l` and Android properties to identify a connected headset, for example Meta Quest 3. The device key is based on the ADB serial.
+- **SteamVR** — uses SteamVR configuration and runtime information, including `vrserver.txt`, `steamvr.vrsettings`, `openvrpaths.vrpath`, and the `vrserver` process.
 
-* **Headset** — serial number, model, Android version, battery, free space in `/data`.
-* **Apps** — installed apps with icons, a switch for system apps, and installing the StickForge
-  OpenXR layer into a game. The APK signature is read with `apksigner` and classified against the
-  StickForge keystore: **StickForge** (same key → in-place replace, data kept), **Android Debug**
-  (built with the Android Debug key — a modified or side-loaded build, *not* a store signature),
-  **Other** or **Unknown**. Anything except StickForge needs uninstall + install (data erased),
-  because Android refuses to replace an app signed with a different key; the confirmation dialog
-  shows the real signer DN and certificate SHA-256 and is created on the UI thread through
-  `DispatcherQueue` (`RPC_E_WRONG_THREAD (0x8001010E)` fix).
-* **Monitoring** — `adb forward` to the layer (`127.0.0.1:39533`), sends the active profile and
-  polls the live stick values.
-* **Preview** — correction preview with **emulated sticks**: the real sticks cannot be
-  intercepted through a single ADB channel, so the input is emulated (`Services/StickEmulation.cs`)
-  and fed through the real `StickProcessor` with the active profile. Two modes: **Stick drift**
-  (random jerks, sensor jitter, no touch) and **Clean motion** (raised-cosine eased segments with
-  zero velocity at both ends and no added noise — smooth, no trembling). Both modes regularly
-  reach the rim of the stick (radius 1.0). Red is the raw emulated input, green is the result
-  after the correction pipeline; the dead-zone and hold-zone rings use the radii of the profile.
-* **Settings** — the profile and the per-stick tuning shared with the desktop app
-  (`settings.json`, `profiles\*.json`), plus a **live settings preview** pinned above the tuning
-  controls: the stick canvas (raw/corrected dots and trails, dead-zone and hold-zone rings), the
-  response curve (`Controls/ResponseCurvePlot`) and the raw/corrected/hold readouts follow the
-  sliders as you move them (using the unsaved UI values), with the same two emulation modes.
+When both sources identify the same headset, ADB has priority. Device aliases are used to associate streaming-driver identities with the ADB identity so that one physical headset can keep one automatic profile. Automatic profiles can be disabled. The Profiles page supports creating, duplicating, renaming, activating, exporting, and importing JSON profiles.
 
-Run: `src\StickForge.App.Mobile\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StickForge.Mobile.exe`
-(or `dotnet run --project src\StickForge.App.Mobile\StickForge.App.Mobile.csproj -c Debug -p:Platform=x64`).
+More detail: [HEADSET_DETECTION.md](HEADSET_DETECTION.md).
+
+### 📱 StickForge Mobile — Meta Quest companion
+
+StickForge Mobile is documented as a Windows companion for managing a Meta Quest headset over ADB. The design includes:
+
+- **Headset information** — serial number, model, Android version, battery level, and free space in `/data`.
+- **App list** — installed applications, application icons, and an option to include system apps.
+- **OpenXR layer workflow** — a planned/integrated workflow for installing the StickForge OpenXR layer into a game. APK signatures are checked before replacement because Android does not allow an app to be updated in place when the signing certificate differs.
+- **Monitoring** — forwards a connection to the layer and reads live stick values and the active profile.
+- **Correction preview** — uses emulated stick input because a single ADB channel cannot intercept the real controller sticks. The emulated samples are processed by the correction pipeline. The preview distinguishes raw input from corrected output.
+- **Settings** — profile selection and per-stick tuning shared conceptually with the desktop app, with a live preview of the stick chart and response curve.
+
+The Mobile implementation details and current limitations are described in [QUEST_MOBILE.md](QUEST_MOBILE.md). Standalone Quest feasibility and the OpenXR-layer approach are discussed in [QUEST_STANDALONE.md](QUEST_STANDALONE.md).
 
 ### 🌍 Interface language
 
-The UI is available in **English** (default) and **Russian** — in both the desktop app and
-StickForge Mobile. Switch with the **Русский / English** selector at the bottom of the navigation
-pane — the choice is saved in `settings.json` (`AppSettings.Language`) and the current page is
-re-translated immediately, no restart needed.
+The desktop app and StickForge Mobile are documented as supporting **English** and **Russian**. The language selector is located at the bottom of the navigation pane. The selected language is stored in the application settings (`AppSettings.Language`) and the interface is designed to update without restarting.
+
+### 🖥️ Background operation and app data
+
+The desktop app can stay running in the Windows system tray when its window is closed. The **Stay in the system tray** setting (`runInTray`) controls this behaviour; the correction service and IPC server can continue running in the background. Selecting the tray icon reopens the window, and the tray menu provides an Exit command.
+
+Application settings, profiles, and logs are stored under `%LOCALAPPDATA%\StickForge` (including `settings.json` and `profiles\*.json`).
 
 ### 📸 Screenshots
 
-> [!NOTE]
-> The PNG files are not in the repository yet. Capture them once on a machine with StickForge
-> running: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture-screenshots.ps1`
-> (details: [docs/screenshots/SCREENSHOTS.md](docs/screenshots/SCREENSHOTS.md)). Once the files are in
-> `docs/screenshots/`, the images below render automatically.
+All screenshots below are already included in the repository root. Both English and Russian captures are available.
 
 | Dashboard | Live monitoring |
 |:---:|:---:|
-| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Live monitoring](docs/screenshots/02-monitoring.png) |
+| ![Dashboard](./01-dashboard.png) | ![Live monitoring](./02-monitoring.png) |
 | **Calibration** | **Correction settings** |
-| ![Calibration](docs/screenshots/03-calibration.png) | ![Correction settings](docs/screenshots/04-correction-settings.png) |
+| ![Calibration](./03-calibration.png) | ![Correction settings](./04-correction-settings.png) |
 | **Profiles** | **Diagnostics** |
-| ![Profiles](docs/screenshots/05-profiles.png) | ![Diagnostics](docs/screenshots/06-diagnostics.png) |
+| ![Profiles](./05-profiles.png) | ![Diagnostics](./06-diagnostics.png) |
 
-### 🚀 Getting started
+Russian interface screenshots:
 
-**Download** — grab `StickForge.App.exe` from the [latest release](../../releases/latest) (or from
-the `StickForge-win-x64` artifact of any CI run on the [Actions](../../actions) tab). That is the
-whole app in one file (~85 MB): no installer, and neither the .NET runtime nor the Windows App
-SDK runtime has to be installed — both are inside the exe, together with WinUI, the XAML and the
-EN/RU strings. Requirements: Windows 10 1809 (build 17763) or later, x64. On first start the exe
-unpacks itself into `%TEMP%\.net\StickForge.App` (~220 MB, takes a few seconds) and reuses that
-cache afterwards. The executable is not code-signed, so SmartScreen may show *Windows protected
-your PC* — pick *More info → Run anyway* (the SHA-256 is attached to the release). Only `bin/`
-and `obj/` contain the hundreds of loose build files; both are ignored by git, so a fresh clone
-of the repository holds sources only.
+| Панель управления | Мониторинг |
+|:---:|:---:|
+| ![Панель управления](./01-rudashboard.png) | ![Мониторинг](./02-rumonitoring.png) |
+| **Калибровка** | **Настройки коррекции** |
+| ![Калибровка](./03-rucalibration.png) | ![Настройки коррекции](./04-rucorrection-settings.png) |
+| **Профили** | **Диагностика** |
+| ![Профили](./05-ruprofiles.png) | ![Диагностика](./06-rudiagnostics.png) |
 
-**Requirements**
+### 🚀 Download and availability
 
-* Windows 11 x64.
-* .NET SDK 10 (`net10.0` / `net10.0-windows10.0.26100.0`).
-* Windows App SDK and Windows SDK Build Tools (NuGet packages, restored by the build).
-* Optional, only to build the input bridges: MSVC with the C++ toolset and Windows SDK (SteamVR
-  driver — MinHook and `openvr_driver.h` are already in `integration/steamvr/third_party`); Rust
-  (rustup), ALVR v20.14.1 sources, FFmpeg and libclang (ALVR bridge — see
-  [integration/alvr/ALVRIntegration.md](integration/alvr/ALVRIntegration.md)). StickForge itself needs none of this:
-  a prebuilt `driver_stickforge.dll` is already in `integration/steamvr/driver`.
+The currently published Windows package is **[win-x64.debug.zip](https://github.com/SomeGuyScripter/StickForge/releases/download/Release/win-x64.debug.zip)**, attached to the [current GitHub Release](https://github.com/SomeGuyScripter/StickForge/releases/tag/Release). Download and extract the ZIP, then launch the StickForge application from the extracted files.
 
-**Build**
+> [!NOTE]
+> The currently published release asset is a ZIP package. It is not the single-file `StickForge.App.exe` Release package described in older development notes.
 
-```powershell
-dotnet build StickForge.slnx -c Debug -p:Platform=x64 -v:m --nologo
-```
+### 🧩 Input bridges
 
-**Run** — StickForge is an unpackaged WinUI 3 app: just start the built executable (double-click in
-Explorer, or the command below). The Windows App SDK runtime is copied next to the exe, so neither
-Visual Studio nor a registered MSIX package is needed.
+StickForge documents two ways to connect the correction pipeline to SteamVR:
 
-```powershell
-src\StickForge.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StickForge.App.exe
+- **SteamVR input driver** — a dedicated external SteamVR server driver. The documented implementation hooks the SteamVR driver-input path and is intended to work with different headset/controller drivers without requiring ALVR. See [SteamIntegration.md](SteamIntegration.md).
+- **ALVR bridge** — a patch to the ALVR server driver that sends stick input through the StickForge protocol. See [ALVRIntegration.md](ALVRIntegration.md).
 
-# equivalent (builds if needed, then starts the same exe):
-dotnet run --project src\StickForge.App\StickForge.App.csproj -c Debug -p:Platform=x64 --no-build
-```
+The integration guides describe the development approach and setup. However, the current public repository snapshot does not contain the integration source directories, prebuilt driver DLL, or PowerShell build/install scripts. Paths and commands inside those guides refer to the full development workspace and cannot be run from this repository snapshot by themselves.
 
-**Release (one file)** — a Release build produces exactly one executable, `dist\StickForge.App.exe`:
+If both bridge approaches are present in a full development build, the documented double-correction guard prevents the ALVR bridge from applying correction when the dedicated SteamVR driver is active.
 
-```powershell
-# Release build (or Build Solution in Visual Studio, Release|x64): compiles, bundles the whole
-# app into dist\StickForge.App.exe and removes the intermediate loose files
-dotnet build src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+### 📚 Technical documentation
 
-# easiest: double-click publish.cmd in the repository root (or run it from a terminal)
-publish.cmd
+- [ARCHITECTURE.md](ARCHITECTURE.md) — components, data flow, correction algorithm, threading, reliability, storage, interface, and localisation.
+- [PROTOCOL.md](PROTOCOL.md) — the binary bridge protocol over TCP `127.0.0.1:39531`.
+- [HEADSET_DETECTION.md](HEADSET_DETECTION.md) — ADB and SteamVR headset detection and automatic profiles.
+- [ALVR_RESEARCH.md](ALVR_RESEARCH.md) — research into the ALVR-to-SteamVR input path and possible interception points.
+- [QUEST_STANDALONE.md](QUEST_STANDALONE.md) — standalone Meta Quest limitations and the OpenXR-layer prototype approach.
+- [QUEST_MOBILE.md](QUEST_MOBILE.md) — StickForge Mobile design and implementation notes.
+- [TEST_PLAN.md](TEST_PLAN.md) — test scenarios, recorded verification, and unverified areas.
+- [STATUS.md](STATUS.md) — development and verification history.
+- [SteamIntegration.md](SteamIntegration.md) — SteamVR input-driver integration notes.
+- [ALVRIntegration.md](ALVRIntegration.md) — ALVR bridge patch and build notes.
+- [SCREENSHOTS.md](SCREENSHOTS.md) — screenshot names and historical capture instructions.
 
-# the same by hand:
-dotnet publish src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+### ✅ Recorded status and limitations
 
-# or the helper script (prints the size, then deletes the intermediate build output):
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-release.ps1
-```
+- The latest results recorded in the development notes are **517/517 Core tests** and **28/28 Mobile tests** (545 total), with zero build errors and zero build warnings. These are recorded project results, not a current CI run. The public branch does not contain GitHub Actions workflow files.
+- Active correction requires an input bridge (the SteamVR driver or the ALVR bridge). Without a bridge, StickForge can work in OpenVR read-only observation mode.
+- StickForge is a Windows application. The desktop correction described here is applied on the PC to the stick X/Y values sent to the game; it does not change the headset's own dead-zone settings.
+- StickForge Mobile's preview uses emulated stick input. It does not represent a direct interception of the physical controller sticks over ADB.
+- The current public branch contains documentation and screenshots but not the source code needed to reproduce the build or test results. See [STATUS.md](STATUS.md) and [TEST_PLAN.md](TEST_PLAN.md) for the recorded verification history and remaining gaps.
 
-Afterwards the `dist\` folder contains only `StickForge.App.exe` (~85 MB): the .NET runtime, the
-Windows App SDK runtime, all DLLs and the XAML / EN+RU resources are bundled inside. On first start
-the exe unpacks itself into `%TEMP%\.net\StickForge.App` and reuses that cache afterwards. Copy the
-exe anywhere and double-click it.
+### 📁 What is in this repository?
 
-> **What are the ~300 files in `src\StickForge.App\bin\x64\Release\...\win-x64`?** They exist only
-> while a Release build is running: the compiler has to lay every DLL, `.winmd`, `.pri` and `.mui`
-> out on disk before the bundler can pack them into the exe. At the end of the build
-> (`_StickForgeBundleOnReleaseBuild` + `_StickForgeRemoveLooseReleaseOutput` in the csproj) the loose
-> files are bundled into `dist\StickForge.App.exe` and deleted, so only the single exe remains. They
-> stay behind only if the build was interrupted, or with `-p:StickForgeKeepLooseOutput=true`
-> (bundle, keep the loose files) / `-p:StickForgeBundleOnBuild=false` (no bundling; a hint is
-> printed). They are never in git (`bin/`, `obj/`, `dist/` are ignored). The only thing to distribute
-> is `dist\StickForge.App.exe`.
+The files currently published in the root of the `main` branch are:
 
-The build is trimmed of everything StickForge does not use: only the
-WinUI component of the Windows App SDK is referenced (no Widgets/AI/ML/Search, no `onnxruntime.dll`
-/ `DirectML.dll`) and of the ~90 WinUI language folders only `en-us` and `ru-RU` are kept.
-`Debug` stays a normal loose-files build for fast iteration. Release is compiled ReadyToRun
-(faster start); adding `-p:PublishReadyToRun=false` shrinks the exe to ~66 MB at the cost of a
-slightly slower cold start.
+- **Project and technical notes:** `ARCHITECTURE.md`, `PROTOCOL.md`, `HEADSET_DETECTION.md`, `ALVR_RESEARCH.md`, `QUEST_STANDALONE.md`, `QUEST_MOBILE.md`, `TEST_PLAN.md`, `STATUS.md`.
+- **Integration guides:** `SteamIntegration.md` and `ALVRIntegration.md`.
+- **Screenshot guide:** `SCREENSHOTS.md`.
+- **Images:** `01-dashboard.png`, `01-rudashboard.png`, `02-monitoring.png`, `02-rumonitoring.png`, `03-calibration.png`, `03-rucalibration.png`, `04-correction-settings.png`, `04-rucorrection-settings.png`, `05-profiles.png`, `05-ruprofiles.png`, `06-diagnostics.png`, and `06-rudiagnostics.png`.
+- **Logo:** `Square150x150Logo.scale-200.png`.
+- **License:** `LICENSE`.
 
-Closing the window hides StickForge to the system tray by default (the *Stay in the system tray*
-switch, `runInTray`): correction and the IPC server keep working in the background. The tray icon
-click re-opens the window and has an **Exit** item.
-
-**Tests**
-
-```powershell
-dotnet test tests\StickForge.Core.Tests\StickForge.Core.Tests.csproj -c Debug --nologo
-dotnet test tests\StickForge.App.Mobile.Tests\StickForge.App.Mobile.Tests.csproj -c Debug -p:Platform=x64 --nologo
-```
-
-**Publish to GitHub** — the repository is already initialised (branch `main`, no remote yet).
-Create an empty repository on github.com (no README, no `.gitignore`, no license) and push:
-
-```powershell
-git remote add origin https://github.com/<your-name>/<repo>.git
-git push -u origin main
-
-# the tag is the release: it triggers .github/workflows/release.yml, which builds the
-# single-file exe on a Windows runner and attaches dist\StickForge.App.exe and
-# StickForge.App.exe.sha256 to a GitHub Release named after the tag
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Every push to `main` also runs `.github/workflows/ci.yml` (build + 517 Core tests + 28 Mobile
-tests) and uploads the single-file exe as a build artifact (`StickForge-win-x64`). If the tag push ends with `403`,
-enable *Settings → Actions → General → Workflow permissions → Read and write* and
-re-run the workflow from the *Actions* tab.
-
-**App data** — `%LOCALAPPDATA%\StickForge`
-(`settings.json`, `profiles\*.json`, logs).
-
-### 🔌 Input bridges
-
-**SteamVR input driver** (any headset, ALVR not needed). A prebuilt
-`integration\steamvr\driver\bin\win64\driver_stickforge.dll` is already in the repository, so
-`build.ps1` is only needed after editing `src\stickforge_driver.cpp`:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File integration\steamvr\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File integration\steamvr\install.ps1
-```
-
-The driver is copied to `%LOCALAPPDATA%\StickForge\steamvr\driver` and registered in
-`openvrpaths.vrpath`; SteamVR picks it up on the next start. Uninstall: `integration\steamvr\uninstall.ps1`.
-See [integration/steamvr/SteamIntegration.md](integration/steamvr/SteamIntegration.md).
-
-**ALVR bridge** — patch and rebuild the ALVR server driver, see
-[integration/alvr/ALVRIntegration.md](integration/alvr/ALVRIntegration.md) (`integration/alvr/apply_patch.ps1`).
-
-### 📁 Repository layout
-
-```
-src/StickForge.Core           logic: correction, filters, calibration, IPC server, storage,
-                              SteamVR / ADB headset detection
-src/StickForge.App            WinUI 3 UI: Dashboard, Live Monitoring, Calibration,
-                              Correction Settings, Profiles, Diagnostics; RU/EN localization
-                              (Services/L10n.cs, Services/L10nStrings.cs)
-src/StickForge.App.Mobile     WinUI 3 companion for Meta Quest over ADB: headset status, apps
-                              with icons, OpenXR layer installer, monitoring, correction preview
-                              with stick emulation; RU/EN localization (Services/L10n*.cs)
-tests/StickForge.Core.Tests   xUnit tests (517)
-tests/StickForge.App.Mobile.Tests  xUnit tests for Mobile (28)
-tools/StickForge.Probe        console input-bridge simulator (manual IPC check)
-tools/StickForge.Quest        console Quest helper (ADB experiments)
-integration/steamvr           SteamVR input driver driver_stickforge.dll
-                              (build.ps1, install.ps1, uninstall.ps1, prebuilt driver/)
-integration/alvr              ALVR bridge (Rust patch) + apply_patch.ps1
-docs/                         architecture, protocol, headset detection, ALVR research,
-                              test plan, status history, screenshots
-scripts/                      ui_probe.ps1, smoke_shot.ps1, capture-screenshots.ps1,
-                              publish-release.ps1
-publish.cmd                   double-click: Release single-file build → dist\StickForge.App.exe
-StickForge.slnx               solution (Core, App, App.Mobile, Core.Tests, App.Mobile.Tests, Probe, Quest)
-.github/workflows/ci.yml      GitHub Actions: build (Debug, x64), Core + Mobile tests, single-file artifact
-.github/workflows/release.yml GitHub Actions: tag v* → GitHub Release with StickForge.App.exe
-LICENSE                       MIT
-```
-
-### 📚 Documentation
-
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, data flow, algorithm, threads,
-  reliability, storage, UI, RU/EN localization, limitations.
-* [docs/PROTOCOL.md](docs/PROTOCOL.md) — binary protocol bridge ↔ StickForge (TCP 127.0.0.1:39531).
-* [docs/HEADSET_DETECTION.md](docs/HEADSET_DETECTION.md) — headset detection via ADB and SteamVR
-  (ADB priority) and how auto profiles work.
-* [docs/ALVR_RESEARCH.md](docs/ALVR_RESEARCH.md) — ALVR input chain, interception point, alternatives.
-* [docs/QUEST_STANDALONE.md](docs/QUEST_STANDALONE.md) — Meta Quest 3 standalone: what is possible and an OpenXR layer prototype plan (in Russian).
-* [docs/QUEST_MOBILE.md](docs/QUEST_MOBILE.md) — StickForge Mobile: a Windows ADB companion for Quest — headset status, app list with icons, APK signature check, installing our native OpenXR layer into games, live monitoring and the correction preview with stick emulation (in Russian).
-* [layer/README.md](layer/README.md) — the native OpenXR layer (C++/NDK): build, protocol, limitations.
-* [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — what is really verified, what is covered only by tests,
-  what is not verified.
-* [docs/STATUS.md](docs/STATUS.md) — history of checks and fixes (in Russian).
-* [integration/alvr/ALVRIntegration.md](integration/alvr/ALVRIntegration.md) — ALVR bridge: patch, build, revert.
-* [integration/steamvr/SteamIntegration.md](integration/steamvr/SteamIntegration.md) — SteamVR input driver: build,
-  install, interception, guard against double correction, limitations.
-* [docs/screenshots/SCREENSHOTS.md](docs/screenshots/SCREENSHOTS.md) — how to capture the screenshots.
-
-### ✅ Status & limitations
-
-* Build (Debug, x64): **0 errors / 0 warnings**; Release (x64): **0 errors / 0 warnings**; Core tests:
-  **517/517**, Mobile tests: **28/28** (Debug, x64; a few loopback-TCP/timing Core tests can flake
-  when the whole suite runs in parallel — they pass individually). The same commands run in CI
-  (`.github/workflows/ci.yml`, GitHub Actions `windows-latest`).
-* Unpackaged app: `StickForge.App.exe` starts standalone (no Visual Studio, no MSIX registration
-  needed) — the Windows App SDK runtime is copied next to the executable.
-* Release output: a single `dist\StickForge.App.exe` (~85 MB, compressed single-file). A Release
-  build (`dotnet build ... -c Release -p:Platform=x64`, or Build Solution in Visual Studio,
-  Release|x64) bundles everything and deletes the intermediate loose files itself, so only the one
-  exe remains; `dotnet publish`, `scripts\publish-release.ps1` and `publish.cmd` do the same —
-  see *Release (one file)* above.
-* Active correction needs an input bridge (SteamVR driver or ALVR bridge). Without a bridge
-  StickForge only observes through OpenVR (read-only) — charts, calibration and preview still work.
-* StickForge is a Windows app: it does not install anything on the headset and does not change the
-  headset/ALVR dead zone settings. The virtual dead zones (zone 1 / zone 2) live in StickForge and
-  work on the PC side, while only the stick X/Y values going to the game are replaced.
-* StickForge Mobile's **Preview** page and the live preview on **Settings** emulate the stick
-  input (a single ADB channel cannot intercept the real sticks): the chart shows the emulated raw
-  input in red versus the output of the real correction pipeline in green, driven by the active
-  profile.
-* The detailed, honest history of what was verified and what was not is in
-  [docs/STATUS.md](docs/STATUS.md) and [docs/TEST_PLAN.md](docs/TEST_PLAN.md) (both in Russian).
+The source folders (`src/`, `tests/`, `tools/`, `integration/`, and `layer/`), solution file, build scripts, and workflow files mentioned in the development notes are not present in the current public branch.
 
 ### 📄 License
 
-[MIT](LICENSE) © 2026 someb. The SteamVR driver bundles MinHook (BSD 2-Clause, see
-`integration/steamvr/third_party/minhook/LICENSE.txt`) and the OpenVR driver header
-(`openvr_driver.h`, which carries the Valve copyright notice; OpenVR itself is published by
-Valve under the BSD 3-Clause license).
+This project is distributed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**. It is **not MIT-licensed**. Read the license terms before redistributing the project or using it commercially.
 
 ---
 
 ## 🇷🇺 Русский
 
-**StickForge** — приложение для Windows, которое исправляет дрифт аналоговых стиков
-VR-контроллеров (проверялось на Meta Quest 3 через ALVR + SteamVR, но работает с любым шлемом и
-любым драйвером контроллеров SteamVR). Оно перехватывает исходный аналоговый ввод стиков,
-анализирует его, компенсирует физический дрейф и передаёт в SteamVR / игру только
-скорректированные координаты. Кнопки, триггеры, хват, touch/click, трекинг, позиция, ориентация
-и вибрация не меняются.
+**StickForge** — приложение для Windows, предназначенное для коррекции дрейфа аналоговых стиков VR-контроллеров. Проект проверялся с Meta Quest 3 через ALVR + SteamVR и рассчитан на работу с драйверами контроллеров SteamVR. При использовании собственного драйвера ввода StickForge подключение через ALVR не требуется.
+
+StickForge обрабатывает аналоговые координаты X/Y стиков и компенсирует физический дрейф до того, как значения попадут в игру. Кнопки, триггеры, хват, touch/click, трекинг, положение, ориентация и вибрация не должны изменяться конвейером коррекции.
 
 ### ⚙️ Как это работает
 
 ```mermaid
 flowchart LR
-    A["VR-контроллеры"] --> B["Мост ввода<br/>драйвер SteamVR или мост ALVR"]
-    B -- "TCP 127.0.0.1:39531<br/>сырой ввод X/Y (36 байт)" --> C["StickForge<br/>медиана → One Euro → компенсация дрейфа<br/>→ мёртвая зона 1 → удержание зона 2"]
-    C -- "скорректированный X/Y (32 байта)" --> B
+    A["VR-контроллеры"] --> B["Мост ввода\nДрайвер SteamVR или мост ALVR"]
+    B -- "Сырые X/Y по TCP\n127.0.0.1:39531" --> C["StickForge\nФильтрация и коррекция дрейфа"]
+    C -- "Исправленные X/Y" --> B
     B --> D["SteamVR → игра"]
-    E["SteamVR OpenVR<br/>(наблюдение только чтение)"] -. "живые стики для графиков" .-> C
+    E["Наблюдение OpenVR\nтолько чтение"] -. "Текущие значения стиков" .-> C
 ```
 
-1. **Мост ввода** — сырые значения стиков X/Y приходят в StickForge по loopback-TCP
-   (`127.0.0.1:39531`, запрос 36 байт / ответ 32 байта, magic `SFR1`). Достаточно любого из двух:
-   - **драйвер ввода SteamVR** `driver_stickforge.dll` (`integration/steamvr`) — обычный внешний
-     server-драйвер SteamVR. Он ставит MinHook-хуки на `IVRDriverInput` в `vrserver.exe` и
-     подменяет оси стика в `UpdateScalarComponent`. Работает с любым шлемом и любым драйвером
-     контроллеров, ALVR не нужен;
-   - **мост ALVR** (`integration/alvr`) — пропатченный server-драйвер ALVR (`stickforge_bridge.rs`).
+1. **Мост ввода** — исходные координаты стиков передаются в StickForge по локальному TCP-соединению `127.0.0.1:39531`. Документированный протокол использует сигнатуру `SFR1`, запрос размером 36 байт и ответ размером 32 байта. Подробности — в [PROTOCOL.md](PROTOCOL.md).
+2. **Коррекция** — StickForge обрабатывает левый и правый стики независимо: фильтрует шум, компенсирует дрейф, нормализует диапазон, применяет чувствительность, мёртвые зоны и кривую отклика.
+3. **Возврат в SteamVR** — мост подменяет исходные координаты X/Y исправленными до передачи значений игре.
+4. **Безопасный обход при сбое** — если служба коррекции недоступна или не отвечает вовремя, мост должен передать исходное значение, а не блокировать ввод контроллера.
+4. **Таймауты fail-open** — согласно документации моста, лимит ответа составляет 15 мс на кадр и 60 мс для первого обмена.
+5. **Наблюдение без записи** — без моста ввода StickForge может наблюдать состояние контроллеров через OpenVR. В этом режиме доступны графики, калибровка и предпросмотр, но StickForge не записывает исправленный ввод обратно в SteamVR.
 
-   Если загружены оба, мост ALVR сам отключается (guard против двойной коррекции), поэтому
-   коррекция никогда не применяется дважды.
-2. **Коррекция (Core)** — медианный фильтр → One Euro → компенсация дрейфа с адаптивным центром →
-   направленная нормализация диапазона (24 сектора) → чувствительность → мёртвая зона (зона 1) →
-   кривая отклика → **удержание** («мёртвая зона 2.0»).
-3. **Обратно в игру** — скорректированное значение X/Y заменяет сырое.
-4. **Fail-open** — если StickForge не запущен или не успел ответить (15 мс на кадр, 60 мс на
-   первый обмен), в SteamVR уходит сырое значение.
-5. **Наблюдение OpenVR (только чтение)** — когда мост ввода не подключён, StickForge всё равно
-   показывает живые стики через `IVRSystem::GetControllerState`: графики, калибровка и
-   предпросмотр работают, но в SteamVR ничего не записывается (это честно показано в интерфейсе
-   и в журнале).
+### 🎮 Режимы работы
 
-### 🎮 Режимы
-
-| Режим | Что делает |
+| Режим | Поведение |
 |---|---|
-| **Passthrough** | Сырой ввод уходит в SteamVR без изменений; StickForge только наблюдает. |
-| **Correction Preview** (предпросмотр) | Весь конвейер коррекции работает, прогноз рисуется в интерфейсе, но в SteamVR уходит **сырое** значение. |
-| **Active Correction** (активная коррекция) | В SteamVR уходит **скорректированное** значение. |
-| **Emergency Bypass** (аварийный обход) | Мгновенный возврат к сырому вводу (аварийный переключатель). |
+| **Passthrough** | Передаёт исходный ввод без изменений; StickForge только наблюдает за ним. |
+| **Correction Preview** | Запускает весь конвейер коррекции и показывает прогноз, но в SteamVR отправляет исходное значение. |
+| **Active Correction** | Передаёт в SteamVR исправленные координаты стика. |
+| **Emergency Bypass** | Немедленно возвращает исходный ввод. |
 
 ### 🧮 Конвейер коррекции
 
-Левый и правый стик настраиваются отдельно.
+Левый и правый стики настраиваются отдельно.
 
-| Этап | Что делает |
+| Этап | Назначение |
 |---|---|
-| Медианный фильтр + One Euro | убирает дрожание и сглаживает сигнал с малой задержкой |
-| Компенсация дрейфа | вычитает калиброванный центр × силу компенсации; адаптивный центр следует за медленным дрейфом и не обучается на намеренных движениях |
-| Нормализация диапазона | карта по 24 направлениям: полный наклон в любую сторону достигает края (1.0) |
-| Чувствительность | масштабирует отклик стика |
-| Мёртвая зона — **зона 1** (жёлтая) | значения внутри зоны обнуляются: стик не дрифтует в покое |
-| Кривая отклика | линейная / нелинейная кривая отклика |
-| Удержание — **зона 2** (розовая, «мёртвая зона 2.0») | если стик хотя бы раз вышел за мёртвую зону, последняя скорректированная позиция удерживается, пока стик дрейфует внутрь зоны, но палец на стике. Отбой происходит **в том же кадре**, когда сырой отсчёт попадает внутрь радиуса отбоя (`HoldCenterRadius`) — поэтому после резкого отпускания стика устаревшее значение не отправляется. Оба радиуса настраиваются ползунками и рисуются на графике стика и на графике кривой отклика. |
+| Медианный фильтр + One Euro | Убирает шум и дрожание отсчётов, сохраняя низкую задержку. |
+| Компенсация дрейфа | Вычитает откалиброванный центр с учётом силы компенсации. Адаптивный центр отслеживает медленный дрейф, не обучаясь на намеренных движениях стика. |
+| Нормализация диапазона | Использует карту из 24 направлений, чтобы полное отклонение в любом направлении достигало края выходного диапазона. |
+| Чувствительность | Изменяет усиление стика. |
+| Мёртвая зона — **зона 1** | Значения внутри заданной мёртвой зоны превращаются в ноль. |
+| Кривая отклика | Меняет характер отклика, например на линейный или экспоненциальный. |
+| Удержание — **зона 2** | Может сохранять последнее исправленное положение, пока сырой ввод возвращается внутрь мёртвой зоны, но ещё не достиг радиуса отпускания. Радиус отпускания настраивается. |
 
-### 🎧 Определение шлема и авто-профили
+Этап удержания сохраняет последнее исправленное положение, пока стик возвращается внутрь зоны 1, если палец всё ещё касается стика и сырой отсчёт ещё не вернулся внутрь заданного радиуса отпускания (`HoldCenterRadius`). Отпускание определяется по сырому отсчёту в том же кадре, чтобы после быстрого отпускания не оставалось устаревшее значение. Обе зоны отображаются на графике стика и на графике кривой отклика. Радиусы можно настраивать отдельно для левого и правого стика.
 
-* **Два источника** — **ADB** (`adb devices -l` + `adb shell getprop` → например «Meta Quest 3»,
-  ключ `adb:<serial>`) и **SteamVR** (`vrserver.txt`, `steamvr.vrsettings` → `LastKnown`,
-  `openvrpaths.vrpath`, процесс `vrserver`). ALVR для детекции не используется.
-* **Приоритет у ADB**, если шлем видят оба источника.
-* **Один физический шлем — один авто-профиль**: псевдонимы ключей (`deviceAliases`) связывают
-  ADB-ключ и SteamVR/ALVR-ключ одного шлема (потоковые драйверы `alvr`, `virtualdesktop`,
-  `vrdesktop` связываются; прямые PC-шлемы — нет). SteamVR-профиль перепривязывается к ADB-ключу
-  при появлении ADB, а легаси-дубли сливаются при первом применении — выживает профиль с
-  пользовательскими настройками, иначе активный (`HeadsetProfiles.PickMergeSurvivor`).
-* Авто-профили можно выключить. На странице **«Профили»** профиль можно создать, дублировать,
-  переименовать, сделать активным, экспортировать и импортировать (JSON).
+### 🎧 Определение шлема и автоматические профили
 
-### 📱 StickForge Mobile (компаньон для Meta Quest)
+В документации StickForge описаны два источника определения шлема:
 
-`src/StickForge.App.Mobile` — WinUI 3-компаньон, который общается с Meta Quest по ADB:
+- **ADB** — использует `adb devices -l` и свойства Android, чтобы определить подключённый шлем, например Meta Quest 3. Ключ устройства формируется на основе ADB serial.
+- **SteamVR** — использует конфигурацию и данные среды SteamVR, включая `vrserver.txt`, `steamvr.vrsettings`, `openvrpaths.vrpath` и процесс `vrserver`.
 
-* **Шлем** — серийный номер, модель, версия Android, батарея, свободное место в `/data`.
-* **Приложения** — установленные приложения с иконками, переключатель системных приложений и
-  установка нашего OpenXR-слоя в игру. Подпись APK читается через `apksigner` и сравнивается с
-  ключом StickForge: **StickForge** (тот же ключ → замена на месте, данные сохраняются),
-  **Android Debug** (сборка подписана отладочным ключом Android — это модифицированная или
-  сторонняя сборка, а *не* подпись магазина), **Other** или **Unknown**. Всё, кроме StickForge,
-  требует удаления и установки заново (данные стираются), потому что Android не заменяет
-  приложение, подписанное другим ключом; диалог подтверждения показывает настоящее имя
-  подписанта (DN) и SHA-256 сертификата и создаётся в UI-потоке через `DispatcherQueue` (фикс
-  `RPC_E_WRONG_THREAD (0x8001010E)`).
-* **Мониторинг** — `adb forward` до слоя (`127.0.0.1:39533`), отправка активного профиля и
-  опрос живых значений стиков.
-* **Предпросмотр** — предпросмотр коррекции с **эмуляцией стиков**: перехватить реальные стики
-  через один канал ADB нельзя, поэтому ввод эмулируется (`Services/StickEmulation.cs`) и
-  прогоняется через настоящий `StickProcessor` с активным профилем. Два режима: **Стик-дрифт**
-  (случайные рывки, джиттер датчика, касания нет) и **Чистое движение** (сегменты с
-  raised-cosine сглаживанием, нулевая скорость на концах и без шума — движение плавное, без
-  тряски). Оба режима регулярно доходят до самого края стика (радиус 1.0). Красный — сырой
-  эмулируемый ввод, зелёный — результат после конвейера коррекции; кольца мёртвой зоны и зоны
-  удержания берутся из радиусов профиля.
-* **Настройки** — профиль и настройки коррекции по стикам, общие с настольным приложением
-  (`settings.json`, `profiles\*.json`), плюс **живой предпросмотр настроек** в закреплённой
-  верхней области над ползунками: Canvas стика (красная/зелёная точки и следы, кольца мёртвой
-  зоны и зоны удержания), кривая отклика (`Controls/ResponseCurvePlot`) и показания «сырой
-  ввод / после коррекции / удержание» обновляются прямо при движении ползунков по несохранённым
-  значениям UI, с теми же двумя режимами эмуляции.
+Если оба источника обнаруживают один и тот же шлем, приоритет отдаётся ADB. Для связи идентификаторов потоковых драйверов с ADB используются псевдонимы устройств: один физический шлем должен соответствовать одному автоматическому профилю. Автоматические профили можно отключить. На странице «Профили» предусмотрены создание, дублирование, переименование, активация, экспорт и импорт профилей JSON.
 
-Запуск: `src\StickForge.App.Mobile\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StickForge.Mobile.exe`
-(или `dotnet run --project src\StickForge.App.Mobile\StickForge.App.Mobile.csproj -c Debug -p:Platform=x64`).
+Подробнее: [HEADSET_DETECTION.md](HEADSET_DETECTION.md).
+
+### 📱 StickForge Mobile — компаньон для Meta Quest
+
+StickForge Mobile описан как Windows-компаньон для управления шлемом Meta Quest через ADB. В проекте предусмотрены:
+
+- **Информация о шлеме** — серийный номер, модель, версия Android, заряд батареи и свободное место в `/data`.
+- **Список приложений** — установленные приложения, их иконки и переключатель отображения системных приложений.
+- **Работа с OpenXR-слоем** — сценарий установки OpenXR-слоя StickForge в игру. Перед заменой APK проверяется подпись, потому что Android не позволяет обновить приложение на месте, если сертификат подписи отличается.
+- **Мониторинг** — перенаправление соединения к слою, чтение текущих значений стиков и активного профиля.
+- **Предпросмотр коррекции** — использует эмулируемый ввод стиков, поскольку один канал ADB не позволяет перехватить реальные стики контроллеров. Эмулируемые отсчёты обрабатываются настоящим конвейером коррекции. Сырой ввод и исправленный результат отображаются раздельно.
+- **Настройки** — выбор профиля и настройка каждого стика, а также живой предпросмотр графика стика и кривой отклика.
+
+Подробности реализации Mobile и текущие ограничения описаны в [QUEST_MOBILE.md](QUEST_MOBILE.md). Возможности standalone Quest и подход с OpenXR-слоем рассмотрены в [QUEST_STANDALONE.md](QUEST_STANDALONE.md).
 
 ### 🌍 Язык интерфейса
 
-Интерфейс доступен на **английском** (по умолчанию) и **русском** языках — и в настольном
-приложении, и в StickForge Mobile. Переключатель **Русский / English** — внизу навигационной
-панели; выбор сохраняется в `settings.json` (`AppSettings.Language`), а текущая страница
-переводится сразу, без перезапуска приложения.
+Согласно документации, настольное приложение и StickForge Mobile поддерживают **английский** и **русский** языки. Переключатель языка находится внизу навигационной панели. Выбор сохраняется в настройках приложения (`AppSettings.Language`), а интерфейс должен обновляться без перезапуска.
+
+### 🖥️ Фоновый режим и данные приложения
+
+Настольное приложение может продолжать работу в системном трее Windows после закрытия окна. За это отвечает настройка **«Оставаться в системном трее»** (`runInTray`): служба коррекции и IPC-сервер продолжают работать в фоне. Клик по значку возвращает окно, а в меню трея есть пункт «Выход».
+
+Настройки приложения, профили и журналы хранятся в `%LOCALAPPDATA%\StickForge` (включая `settings.json` и `profiles\*.json`).
 
 ### 📸 Скриншоты
 
-> [!NOTE]
-> PNG-файлов в репозитории пока нет. Снимите их один раз на машине с запущенным StickForge:
-> `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture-screenshots.ps1`
-> (подробности: [docs/screenshots/SCREENSHOTS.md](docs/screenshots/SCREENSHOTS.md)). Как только файлы
-> появятся в `docs/screenshots/`, картинки ниже отобразятся автоматически.
+Все изображения ниже уже находятся в корне репозитория. Доступны английские и русские варианты интерфейса.
 
 | Панель управления | Мониторинг |
 |:---:|:---:|
-| ![Панель управления](docs/screenshots/01-dashboard.png) | ![Мониторинг](docs/screenshots/02-monitoring.png) |
+| ![Панель управления](./01-rudashboard.png) | ![Мониторинг](./02-rumonitoring.png) |
 | **Калибровка** | **Настройки коррекции** |
-| ![Калибровка](docs/screenshots/03-calibration.png) | ![Настройки коррекции](docs/screenshots/04-correction-settings.png) |
+| ![Калибровка](./03-rucalibration.png) | ![Настройки коррекции](./04-rucorrection-settings.png) |
 | **Профили** | **Диагностика** |
-| ![Профили](docs/screenshots/05-profiles.png) | ![Диагностика](docs/screenshots/06-diagnostics.png) |
+| ![Профили](./05-ruprofiles.png) | ![Диагностика](./06-rudiagnostics.png) |
 
-### 🚀 Начало работы
+Английские скриншоты:
 
-**Скачать** — взять `StickForge.App.exe` из [последнего релиза](../../releases/latest) (или из
-артефакта `StickForge-win-x64` любого прогона CI на вкладке [Actions](../../actions)). Это всё
-приложение в одном файле (~85 МБ): установщик не нужен, ни .NET Runtime, ни Windows App SDK
-Runtime ставить не надо — и то и другое внутри exe, вместе с WinUI, XAML и строками EN/RU.
-Требования: Windows 10 1809 (сборка 17763) или новее, x64. При первом запуске exe распаковывает
-себя в `%TEMP%\.net\StickForge.App` (~220 МБ, несколько секунд) и дальше переиспользует этот
-кэш. Код не подписан, поэтому SmartScreen может показать *Windows защитила ваш компьютер* —
-выберите *Подробнее → Выполнить в любом случае* (SHA-256 приложен к релизу). Ровно те сотни
-свободных файлов лежат только в `bin/` и `obj/`; оба каталога в `.gitignore`, так что свежий
-клон репозитория содержит лишь исходники.
+| Dashboard | Live monitoring |
+|:---:|:---:|
+| ![Dashboard](./01-dashboard.png) | ![Live monitoring](./02-monitoring.png) |
+| **Calibration** | **Correction settings** |
+| ![Calibration](./03-calibration.png) | ![Correction settings](./04-correction-settings.png) |
+| **Profiles** | **Diagnostics** |
+| ![Profiles](./05-profiles.png) | ![Diagnostics](./06-diagnostics.png) |
 
-**Требования**
+### 🚀 Скачать и запустить
 
-* Windows 11 x64.
-* .NET SDK 10 (`net10.0` / `net10.0-windows10.0.26100.0`).
-* Windows App SDK и Windows SDK Build Tools (NuGet-пакеты, подтягиваются сборкой).
-* Необязательно, только для сборки мостов ввода: MSVC с C++ toolset и Windows SDK (драйвер
-  SteamVR — MinHook и `openvr_driver.h` уже лежат в `integration/steamvr/third_party`); Rust
-  (rustup), исходники ALVR v20.14.1, FFmpeg и libclang (мост ALVR — см.
-  [integration/alvr/ALVRIntegration.md](integration/alvr/ALVRIntegration.md)). Для самого StickForge ничего из
-  этого не нужно: готовый `driver_stickforge.dll` уже лежит в `integration/steamvr/driver`.
+Сейчас опубликованный Windows-пакет — **[win-x64.debug.zip](https://github.com/SomeGuyScripter/StickForge/releases/download/Release/win-x64.debug.zip)** из [текущего GitHub Release](https://github.com/SomeGuyScripter/StickForge/releases/tag/Release). Скачайте ZIP-архив, распакуйте его и запустите приложение StickForge из распакованных файлов.
 
-**Сборка**
+> [!NOTE]
+> В текущем релизе опубликован ZIP-пакет. Это не однофайловый `StickForge.App.exe` из Release-сборки, описанной в старых заметках разработки.
 
-```powershell
-dotnet build StickForge.slnx -c Debug -p:Platform=x64 -v:m --nologo
-```
+### 🧩 Мосты ввода
 
-**Запуск** — StickForge — неупакованное WinUI 3-приложение: достаточно запустить собранный exe
-(двойным кликом в Проводнике или командой ниже). Runtime Windows App SDK копируется рядом с exe,
-поэтому ни Visual Studio, ни зарегистрированный MSIX-пакет не нужны.
+В документации StickForge описаны два способа связать конвейер коррекции со SteamVR:
 
-```powershell
-src\StickForge.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\StickForge.App.exe
+- **Драйвер ввода SteamVR** — отдельный внешний драйвер SteamVR. Описанная реализация перехватывает путь ввода драйвера SteamVR и рассчитана на работу с разными драйверами шлемов и контроллеров без обязательного использования ALVR. См. [SteamIntegration.md](SteamIntegration.md).
+- **Мост ALVR** — патч серверного драйвера ALVR, который передаёт ввод стиков через протокол StickForge. См. [ALVRIntegration.md](ALVRIntegration.md).
 
-# то же самое (при необходимости соберёт и запустит тот же exe):
-dotnet run --project src\StickForge.App\StickForge.App.csproj -c Debug -p:Platform=x64 --no-build
-```
+Руководства описывают подход к интеграциям и настройке. Однако текущая публичная версия репозитория не содержит исходные каталоги интеграций, готовую DLL драйвера или PowerShell-скрипты сборки и установки. Пути и команды внутри этих руководств относятся к полной рабочей папке разработки и сами по себе не запускаются из текущего снимка репозитория.
 
-**Release (один файл)** — сборка Release сама собирает один исполняемый файл `dist\StickForge.App.exe`:
+Если в полной сборке разработки присутствуют оба варианта моста, описанная защита от двойной коррекции не позволяет мосту ALVR повторно применять коррекцию при активном выделенном драйвере SteamVR.
 
-```powershell
-# сборка Release (или Build Solution в Visual Studio, Release|x64): компилирует, упаковывает всё
-# приложение в dist\StickForge.App.exe и удаляет промежуточную россыпь файлов
-dotnet build src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+### 📚 Техническая документация
 
-# проще всего: двойной клик по publish.cmd в корне репозитория (или запустить из терминала)
-publish.cmd
+- [ARCHITECTURE.md](ARCHITECTURE.md) — компоненты, поток данных, алгоритм коррекции, потоки, надёжность, хранилище, интерфейс и локализация.
+- [PROTOCOL.md](PROTOCOL.md) — бинарный протокол моста по TCP `127.0.0.1:39531`.
+- [HEADSET_DETECTION.md](HEADSET_DETECTION.md) — определение шлема через ADB и SteamVR, автоматические профили.
+- [ALVR_RESEARCH.md](ALVR_RESEARCH.md) — исследование пути ввода ALVR → SteamVR и возможных точек перехвата.
+- [QUEST_STANDALONE.md](QUEST_STANDALONE.md) — ограничения standalone Meta Quest и подход с прототипом OpenXR-слоя.
+- [QUEST_MOBILE.md](QUEST_MOBILE.md) — документация по проектированию и реализации StickForge Mobile.
+- [TEST_PLAN.md](TEST_PLAN.md) — сценарии тестирования, записанные результаты и непроверенные области.
+- [STATUS.md](STATUS.md) — история разработки и проверок.
+- [SteamIntegration.md](SteamIntegration.md) — заметки об интеграции драйвера ввода SteamVR.
+- [ALVRIntegration.md](ALVRIntegration.md) — патч и заметки по сборке моста ALVR.
+- [SCREENSHOTS.md](SCREENSHOTS.md) — названия скриншотов и исторические инструкции по их созданию.
 
-# то же самое вручную:
-dotnet publish src\StickForge.App\StickForge.App.csproj -c Release -p:Platform=x64
+### ✅ Записанный статус и ограничения
 
-# или вспомогательный скрипт (печатает размер, затем удаляет промежуточный вывод сборки):
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-release.ps1
-```
+- Последние результаты, записанные в заметках разработки: **517/517 тестов Core** и **28/28 тестов Mobile** (всего 545), ошибок и предупреждений сборки — 0. Это сохранённые результаты проекта, а не текущий запуск CI. В публичной ветке отсутствуют GitHub Actions workflow-файлы.
+- Для активной коррекции необходим мост ввода (драйвер SteamVR или мост ALVR). Без моста StickForge может работать в режиме наблюдения OpenVR только для чтения.
+- StickForge — приложение для Windows. Описанная настольная коррекция выполняется на ПК над координатами X/Y стиков, которые передаются игре; настройки мёртвой зоны самого шлема не меняются.
+- Предпросмотр StickForge Mobile использует эмулируемый ввод стиков. Он не является непосредственным перехватом физических стиков контроллеров через ADB.
+- В текущей публичной ветке есть документация и скриншоты, но нет исходного кода, необходимого для повторения сборки и тестов. История проверок и оставшиеся пробелы описаны в [STATUS.md](STATUS.md) и [TEST_PLAN.md](TEST_PLAN.md).
 
-После этого в папке `dist\` лежит только `StickForge.App.exe` (~85 МБ): runtime .NET, runtime
-Windows App SDK, все DLL и XAML-ресурсы / ресурсы EN+RU упакованы внутрь. При первом запуске exe
-распаковывает себя в `%TEMP%\.net\StickForge.App` и дальше переиспользует этот кэш. Файл можно
-скопировать куда угодно и запустить двойным кликом.
+### 📁 Что находится в репозитории?
 
-> **А что за ~300 файлов в `src\StickForge.App\bin\x64\Release\...\win-x64`?** Они есть только во
-> время сборки Release: компилятор обязан разложить все DLL, `.winmd`, `.pri` и `.mui` на диске,
-> прежде чем упаковщик соберёт из них один файл. В конце сборки
-> (`_StickForgeBundleOnReleaseBuild` + `_StickForgeRemoveLooseReleaseOutput` в csproj) файлы
-> упаковываются в `dist\StickForge.App.exe` и удаляются, так что остаётся только один exe. Они
-> остаются, только если сборку прервать, или с `-p:StickForgeKeepLooseOutput=true` (упаковать,
-> файлы оставить) / `-p:StickForgeBundleOnBuild=false` (не упаковывать; печатается напоминание).
-> В git они не попадают (`bin/`, `obj/`, `dist/` в `.gitignore`). Раздавать нужно только
-> `dist\StickForge.App.exe`.
+Файлы, опубликованные сейчас в корне ветки `main`:
 
-Из сборки выброшено всё, что StickForge не
-использует: подключён только компонент WinUI из Windows App SDK (без Widgets/AI/ML/Search, без
-`onnxruntime.dll` / `DirectML.dll`), а из ~90 языковых папок WinUI оставлены только `en-us` и
-`ru-RU`. `Debug` остаётся обычной сборкой с россыпью файлов для быстрой итерации. Release собран
-с ReadyToRun (быстрее старт); с `-p:PublishReadyToRun=false` exe весит ~66 МБ, но холодный старт
-чуть медленнее.
+- **Описание проекта и технические заметки:** `ARCHITECTURE.md`, `PROTOCOL.md`, `HEADSET_DETECTION.md`, `ALVR_RESEARCH.md`, `QUEST_STANDALONE.md`, `QUEST_MOBILE.md`, `TEST_PLAN.md`, `STATUS.md`.
+- **Руководства по интеграциям:** `SteamIntegration.md` и `ALVRIntegration.md`.
+- **Руководство по скриншотам:** `SCREENSHOTS.md`.
+- **Изображения:** `01-dashboard.png`, `01-rudashboard.png`, `02-monitoring.png`, `02-rumonitoring.png`, `03-calibration.png`, `03-rucalibration.png`, `04-correction-settings.png`, `04-rucorrection-settings.png`, `05-profiles.png`, `05-ruprofiles.png`, `06-diagnostics.png` и `06-rudiagnostics.png`.
+- **Логотип:** `Square150x150Logo.scale-200.png`.
+- **Лицензия:** `LICENSE`.
 
-По умолчанию закрытие окна скрывает StickForge в системный трей (переключатель «Оставаться в
-системном трее», `runInTray`): коррекция и IPC-сервер продолжают работать в фоне. Клик по значку
-в трее возвращает окно, пункт «Выход» завершает приложение.
-
-**Тесты**
-
-```powershell
-dotnet test tests\StickForge.Core.Tests\StickForge.Core.Tests.csproj -c Debug --nologo
-dotnet test tests\StickForge.App.Mobile.Tests\StickForge.App.Mobile.Tests.csproj -c Debug -p:Platform=x64 --nologo
-```
-
-**Выкладка на GitHub** — репозиторий уже инициализирован (ветка `main`, remote ещё не задан).
-Создайте пустой репозиторий на github.com (без README, `.gitignore` и лицензии) и отправьте код:
-
-```powershell
-git remote add origin https://github.com/<ваш-ник>/<репозиторий>.git
-git push -u origin main
-
-# тег — это релиз: запускает .github/workflows/release.yml, который собирает
-# однофайловый exe на Windows-ранере и прикрепляет dist\StickForge.App.exe
-# и StickForge.App.exe.sha256 к GitHub Release с именем тега
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Каждый push в `main` также запускает `.github/workflows/ci.yml` (сборка + 517 тестов Core + 28 тестов
-Mobile) и загружает однофайловый exe как артефакт сборки (`StickForge-win-x64`). Если push тега
-завершил сборку с `403`, включите *Settings → Actions → General → Workflow permissions →
-Read and write* и перезапустите workflow на вкладке *Actions*.
-
-**Данные приложения** — `%LOCALAPPDATA%\StickForge`
-(`settings.json`, `profiles\*.json`, журналы).
-
-### 🔌 Мосты ввода
-
-**Драйвер ввода SteamVR** (любой шлем, ALVR не нужен). Готовый
-`integration\steamvr\driver\bin\win64\driver_stickforge.dll` уже лежит в репозитории, поэтому
-`build.ps1` нужен только после правки `src\stickforge_driver.cpp`:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File integration\steamvr\build.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File integration\steamvr\install.ps1
-```
-
-Драйвер копируется в `%LOCALAPPDATA%\StickForge\steamvr\driver` и регистрируется в
-`openvrpaths.vrpath`; SteamVR подхватывает его при следующем запуске. Удаление:
-`integration\steamvr\uninstall.ps1`. Подробности — [integration/steamvr/SteamIntegration.md](integration/steamvr/SteamIntegration.md).
-
-**Мост ALVR** — пропатчить и пересобрать server-драйвер ALVR, см.
-[integration/alvr/ALVRIntegration.md](integration/alvr/ALVRIntegration.md) (`integration/alvr/apply_patch.ps1`).
-
-### 📁 Структура репозитория
-
-```
-src/StickForge.Core           логика: коррекция, фильтры, калибровка, IPC-сервер, хранилище,
-                              детекция шлема SteamVR / ADB
-src/StickForge.App            WinUI 3 интерфейс: Панель управления, Мониторинг, Калибровка,
-                              Настройки коррекции, Профили, Диагностика; локализация RU/EN
-                              (Services/L10n.cs, Services/L10nStrings.cs)
-src/StickForge.App.Mobile     WinUI 3 компаньон для Meta Quest по ADB: статус шлема, приложения
-                              с иконками, установщик OpenXR-слоя, мониторинг, предпросмотр
-                              коррекции с эмуляцией стиков; локализация RU/EN (Services/L10n*.cs)
-tests/StickForge.Core.Tests   автотесты xUnit (517)
-tests/StickForge.App.Mobile.Tests  автотесты xUnit для Mobile (28)
-tools/StickForge.Probe        консольный имитатор моста ввода (проверка IPC вручную)
-tools/StickForge.Quest        консольный помощник для Quest (опыты с ADB)
-integration/steamvr           драйвер ввода SteamVR driver_stickforge.dll
-                              (build.ps1, install.ps1, uninstall.ps1, готовый driver/)
-integration/alvr              мост ALVR (Rust-патч) + apply_patch.ps1
-docs/                         архитектура, протокол, детекция шлема, исследование ALVR,
-                              план проверок, история статуса, скриншоты
-scripts/                      ui_probe.ps1, smoke_shot.ps1, capture-screenshots.ps1,
-                              publish-release.ps1
-publish.cmd                   двойной клик: Release в один файл → dist\StickForge.App.exe
-StickForge.slnx               решение (Core, App, App.Mobile, Core.Tests, App.Mobile.Tests, Probe, Quest)
-.github/workflows/ci.yml      GitHub Actions: сборка (Debug, x64), тесты Core + Mobile, однофайловый артефакт
-.github/workflows/release.yml GitHub Actions: тег v* → GitHub Release с StickForge.App.exe
-LICENSE                       MIT
-```
-
-### 📚 Документация
-
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — компоненты, поток данных, алгоритм, потоки,
-  надёжность, хранилище, интерфейс, локализация RU/EN, ограничения.
-* [docs/PROTOCOL.md](docs/PROTOCOL.md) — бинарный протокол мост ↔ StickForge (TCP 127.0.0.1:39531).
-* [docs/HEADSET_DETECTION.md](docs/HEADSET_DETECTION.md) — как определяется шлем по ADB и SteamVR
-  (приоритет ADB) и как работают авто-профили.
-* [docs/ALVR_RESEARCH.md](docs/ALVR_RESEARCH.md) — исследование цепочки ввода ALVR, точка
-  перехвата, альтернативы.
-* [docs/QUEST_STANDALONE.md](docs/QUEST_STANDALONE.md) — Meta Quest 3 standalone: что возможно и
-  план прототипа OpenXR-слоя.
-* [docs/QUEST_MOBILE.md](docs/QUEST_MOBILE.md) — StickForge Mobile: Windows-компаньон для Quest
-  по ADB — статус шлема, список приложений с иконками, проверка подписи APK, установка нашего
-  нативного OpenXR-слоя в игры, мониторинг и предпросмотр коррекции с эмуляцией стиков.
-* [layer/README.md](layer/README.md) — нативный OpenXR-слой (C++/NDK): сборка, протокол, ограничения.
-* [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — что реально проверено, что только тестами, что не
-  проверено.
-* [docs/STATUS.md](docs/STATUS.md) — история проверок и исправлений.
-* [integration/alvr/ALVRIntegration.md](integration/alvr/ALVRIntegration.md) — мост ALVR: патч, сборка, откат.
-* [integration/steamvr/SteamIntegration.md](integration/steamvr/SteamIntegration.md) — драйвер ввода SteamVR: сборка,
-  установка, перехват, guard против двойной коррекции, ограничения.
-* [docs/screenshots/SCREENSHOTS.md](docs/screenshots/SCREENSHOTS.md) — как снять скриншоты.
-
-### ✅ Статус и ограничения
-
-* Сборка (Debug, x64): **0 ошибок / 0 предупреждений**; Release (x64): **0 ошибок / 0 предупреждений**;
-  тесты Core: **517/517**, тесты Mobile: **28/28** (Debug, x64; несколько сетевых/тайминговых
-  тестов Core могут флакать при параллельном прогоне всего набора — поодиночке проходят). Те же
-  команды выполняет CI (`.github/workflows/ci.yml`, GitHub Actions `windows-latest`).
-* Приложение неупакованное: `StickForge.App.exe` запускается самостоятельно (без Visual Studio и без
-  регистрации MSIX-пакета) — runtime Windows App SDK копируется рядом с exe.
-* Релизный вывод — один файл `dist\StickForge.App.exe` (~85 МБ, сжатый single-file). Сборка Release
-  (`dotnet build ... -c Release -p:Platform=x64` или Build Solution в Visual Studio, Release|x64)
-  сама упаковывает приложение и удаляет промежуточные loose-файлы, так что остаётся только один
-  exe; `dotnet publish`, `scripts\publish-release.ps1` и `publish.cmd` делают то же самое — см.
-  «Release (один файл)» выше.
-* Для активной коррекции нужен мост ввода (драйвер SteamVR или мост ALVR). Без моста StickForge
-  работает в режиме наблюдения OpenVR (только чтение) — графики, калибровка и предпросмотр
-  работают.
-* StickForge — Windows-приложение: оно ничего не устанавливает в шлем и не меняет настройки
-  мёртвой зоны в шлеме/ALVR. Виртуальные мёртвые зоны (зона 1 / зона 2) задаются в StickForge и
-  работают на стороне ПК: подменяются только значения X/Y стика, которые уходят в игру.
-* Страница **«Предпросмотр»** и живой предпросмотр в **«Настройках»** StickForge Mobile
-  эмулируют ввод стиков (перехватить реальные стики через один канал ADB нельзя): на графике
-  красным показан эмулируемый сырой ввод, зелёным — результат настоящего конвейера коррекции с
-  активным профилем.
-* Подробная честная история того, что проверено, а что нет, — в
-  [docs/STATUS.md](docs/STATUS.md) и [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+Каталоги исходного кода (`src/`, `tests/`, `tools/`, `integration/` и `layer/`), файл решения, скрипты сборки и workflow-файлы, упомянутые в заметках разработки, в текущей публичной ветке отсутствуют.
 
 ### 📄 Лицензия
 
-[MIT](LICENSE) © 2026 someb. В составе драйвера SteamVR используются MinHook (BSD 2-Clause, см.
-`integration/steamvr/third_party/minhook/LICENSE.txt`) и заголовок драйвера OpenVR
-(`openvr_driver.h` с уведомлением об авторских правах Valve; сам OpenVR публикуется Valve под
-лицензией BSD 3-Clause).
+Проект распространяется под **[PolyForm Noncommercial License 1.0.0](LICENSE)**. Это **не MIT-лицензия**. Перед распространением проекта или коммерческим использованием обязательно ознакомьтесь с условиями лицензии.
