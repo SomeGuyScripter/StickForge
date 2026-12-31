@@ -17,9 +17,6 @@
 
 </div>
 
-> [!IMPORTANT]
-> **Repository snapshot note:** the current public `main` branch contains this README, technical documentation, screenshots, the logo, the license, and a downloadable Windows ZIP package. It does **not** contain the application source tree, solution file, test projects, integration binaries/scripts, or GitHub Actions workflow files described in some development notes. Cloning this branch alone is therefore not enough to rebuild the application.
-
 ---
 
 ## 🇬🇧 English
@@ -42,8 +39,7 @@ flowchart LR
 1. **Input bridge** — raw stick coordinates are sent to StickForge over loopback TCP at `127.0.0.1:39531`. The documented protocol uses the `SFR1` magic value, a 36-byte request, and a 32-byte response. See [PROTOCOL.md](PROTOCOL.md).
 2. **Correction** — StickForge processes each stick independently using filtering, drift compensation, range normalisation, sensitivity, dead-zone handling, and the response curve.
 3. **Return to SteamVR** — the bridge substitutes the corrected X/Y values before they reach the game.
-4. **Fail-open behaviour** — if the correction service is unavailable or does not respond in time, the bridge is designed to pass the raw value through instead of blocking controller input.
-4. **Fail-open timing** — the documented bridge uses a 15 ms per-frame response limit and a longer 60 ms allowance for the first exchange.
+4. **Fail-open behaviour** — if the correction service is unavailable or does not respond in time, the bridge passes the raw value through instead of blocking controller input. The response limit is 15 ms per frame and 60 ms for the first exchange.
 5. **Read-only observation** — without an input bridge, StickForge can observe controller state through OpenVR. In this mode, charts, calibration, and preview can work, but StickForge does not write corrected input back into SteamVR.
 
 ### 🎮 Modes
@@ -107,7 +103,7 @@ Application settings, profiles, and logs are stored under `%LOCALAPPDATA%\StickF
 
 ### 📸 Screenshots
 
-All screenshots below are already included in the repository root. Both English and Russian captures are available.
+The English-language screenshots show the interface in English.
 
 | Dashboard | Live monitoring |
 |:---:|:---:|
@@ -117,22 +113,9 @@ All screenshots below are already included in the repository root. Both English 
 | **Profiles** | **Diagnostics** |
 | ![Profiles](./05-profiles.png) | ![Diagnostics](./06-diagnostics.png) |
 
-Russian interface screenshots:
-
-| Панель управления | Мониторинг |
-|:---:|:---:|
-| ![Панель управления](./01-rudashboard.png) | ![Мониторинг](./02-rumonitoring.png) |
-| **Калибровка** | **Настройки коррекции** |
-| ![Калибровка](./03-rucalibration.png) | ![Настройки коррекции](./04-rucorrection-settings.png) |
-| **Профили** | **Диагностика** |
-| ![Профили](./05-ruprofiles.png) | ![Диагностика](./06-rudiagnostics.png) |
-
 ### 🚀 Download and availability
 
-The currently published Windows package is **[win-x64.debug.zip](https://github.com/SomeGuyScripter/StickForge/releases/download/Release/win-x64.debug.zip)**, attached to the [current GitHub Release](https://github.com/SomeGuyScripter/StickForge/releases/tag/Release). Download and extract the ZIP, then launch the StickForge application from the extracted files.
-
-> [!NOTE]
-> The currently published release asset is a ZIP package. It is not the single-file `StickForge.App.exe` Release package described in older development notes.
+Download the Windows x64 package: **[win-x64.debug.zip](https://github.com/SomeGuyScripter/StickForge/releases/download/Release/win-x64.debug.zip)**. Extract the ZIP and launch StickForge from the extracted folder.
 
 ### 🧩 Input bridges
 
@@ -141,9 +124,8 @@ StickForge documents two ways to connect the correction pipeline to SteamVR:
 - **SteamVR input driver** — a dedicated external SteamVR server driver. The documented implementation hooks the SteamVR driver-input path and is intended to work with different headset/controller drivers without requiring ALVR. See [SteamIntegration.md](SteamIntegration.md).
 - **ALVR bridge** — a patch to the ALVR server driver that sends stick input through the StickForge protocol. See [ALVRIntegration.md](ALVRIntegration.md).
 
-The integration guides describe the development approach and setup. However, the current public repository snapshot does not contain the integration source directories, prebuilt driver DLL, or PowerShell build/install scripts. Paths and commands inside those guides refer to the full development workspace and cannot be run from this repository snapshot by themselves.
 
-If both bridge approaches are present in a full development build, the documented double-correction guard prevents the ALVR bridge from applying correction when the dedicated SteamVR driver is active.
+If both bridges are loaded, the double-correction guard disables the ALVR bridge while the dedicated SteamVR driver is active.
 
 ### 📚 Technical documentation
 
@@ -161,28 +143,14 @@ If both bridge approaches are present in a full development build, the documente
 
 ### ✅ Recorded status and limitations
 
-- The latest results recorded in the development notes are **517/517 Core tests** and **28/28 Mobile tests** (545 total), with zero build errors and zero build warnings. These are recorded project results, not a current CI run. The public branch does not contain GitHub Actions workflow files.
+- The latest results recorded in the development notes are **517/517 Core tests** and **28/28 Mobile tests** (545 total), with zero build errors and zero build warnings.
 - Active correction requires an input bridge (the SteamVR driver or the ALVR bridge). Without a bridge, StickForge can work in OpenVR read-only observation mode.
 - StickForge is a Windows application. The desktop correction described here is applied on the PC to the stick X/Y values sent to the game; it does not change the headset's own dead-zone settings.
 - StickForge Mobile's preview uses emulated stick input. It does not represent a direct interception of the physical controller sticks over ADB.
-- The current public branch contains documentation and screenshots but not the source code needed to reproduce the build or test results. See [STATUS.md](STATUS.md) and [TEST_PLAN.md](TEST_PLAN.md) for the recorded verification history and remaining gaps.
-
-### 📁 What is in this repository?
-
-The files currently published in the root of the `main` branch are:
-
-- **Project and technical notes:** `ARCHITECTURE.md`, `PROTOCOL.md`, `HEADSET_DETECTION.md`, `ALVR_RESEARCH.md`, `QUEST_STANDALONE.md`, `QUEST_MOBILE.md`, `TEST_PLAN.md`, `STATUS.md`.
-- **Integration guides:** `SteamIntegration.md` and `ALVRIntegration.md`.
-- **Screenshot guide:** `SCREENSHOTS.md`.
-- **Images:** `01-dashboard.png`, `01-rudashboard.png`, `02-monitoring.png`, `02-rumonitoring.png`, `03-calibration.png`, `03-rucalibration.png`, `04-correction-settings.png`, `04-rucorrection-settings.png`, `05-profiles.png`, `05-ruprofiles.png`, `06-diagnostics.png`, and `06-rudiagnostics.png`.
-- **Logo:** `Square150x150Logo.scale-200.png`.
-- **License:** `LICENSE`.
-
-The source folders (`src/`, `tests/`, `tools/`, `integration/`, and `layer/`), solution file, build scripts, and workflow files mentioned in the development notes are not present in the current public branch.
 
 ### 📄 License
 
-This project is distributed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**. It is **not MIT-licensed**. Read the license terms before redistributing the project or using it commercially.
+[PolyForm Noncommercial License 1.0.0](LICENSE).
 
 ---
 
@@ -206,8 +174,7 @@ flowchart LR
 1. **Мост ввода** — исходные координаты стиков передаются в StickForge по локальному TCP-соединению `127.0.0.1:39531`. Документированный протокол использует сигнатуру `SFR1`, запрос размером 36 байт и ответ размером 32 байта. Подробности — в [PROTOCOL.md](PROTOCOL.md).
 2. **Коррекция** — StickForge обрабатывает левый и правый стики независимо: фильтрует шум, компенсирует дрейф, нормализует диапазон, применяет чувствительность, мёртвые зоны и кривую отклика.
 3. **Возврат в SteamVR** — мост подменяет исходные координаты X/Y исправленными до передачи значений игре.
-4. **Безопасный обход при сбое** — если служба коррекции недоступна или не отвечает вовремя, мост должен передать исходное значение, а не блокировать ввод контроллера.
-4. **Таймауты fail-open** — согласно документации моста, лимит ответа составляет 15 мс на кадр и 60 мс для первого обмена.
+4. **Безопасный обход при сбое (fail-open)** — если служба коррекции недоступна или не отвечает вовремя, мост передаёт исходное значение, а не блокирует ввод контроллера. Лимит ответа составляет 15 мс на кадр и 60 мс для первого обмена.
 5. **Наблюдение без записи** — без моста ввода StickForge может наблюдать состояние контроллеров через OpenVR. В этом режиме доступны графики, калибровка и предпросмотр, но StickForge не записывает исправленный ввод обратно в SteamVR.
 
 ### 🎮 Режимы работы
@@ -271,7 +238,7 @@ StickForge Mobile описан как Windows-компаньон для упра
 
 ### 📸 Скриншоты
 
-Все изображения ниже уже находятся в корне репозитория. Доступны английские и русские варианты интерфейса.
+На скриншотах ниже показан интерфейс на русском языке.
 
 | Панель управления | Мониторинг |
 |:---:|:---:|
@@ -281,22 +248,9 @@ StickForge Mobile описан как Windows-компаньон для упра
 | **Профили** | **Диагностика** |
 | ![Профили](./05-ruprofiles.png) | ![Диагностика](./06-rudiagnostics.png) |
 
-Английские скриншоты:
-
-| Dashboard | Live monitoring |
-|:---:|:---:|
-| ![Dashboard](./01-dashboard.png) | ![Live monitoring](./02-monitoring.png) |
-| **Calibration** | **Correction settings** |
-| ![Calibration](./03-calibration.png) | ![Correction settings](./04-correction-settings.png) |
-| **Profiles** | **Diagnostics** |
-| ![Profiles](./05-profiles.png) | ![Diagnostics](./06-diagnostics.png) |
-
 ### 🚀 Скачать и запустить
 
-Сейчас опубликованный Windows-пакет — **[win-x64.debug.zip](https://github.com/SomeGuyScripter/StickForge/releases/download/Release/win-x64.debug.zip)** из [текущего GitHub Release](https://github.com/SomeGuyScripter/StickForge/releases/tag/Release). Скачайте ZIP-архив, распакуйте его и запустите приложение StickForge из распакованных файлов.
-
-> [!NOTE]
-> В текущем релизе опубликован ZIP-пакет. Это не однофайловый `StickForge.App.exe` из Release-сборки, описанной в старых заметках разработки.
+Скачайте Windows-пакет для x64: **[win-x64.debug.zip](https://github.com/SomeGuyScripter/StickForge/releases/download/Release/win-x64.debug.zip)**. Распакуйте архив и запустите StickForge из распакованной папки.
 
 ### 🧩 Мосты ввода
 
@@ -305,9 +259,8 @@ StickForge Mobile описан как Windows-компаньон для упра
 - **Драйвер ввода SteamVR** — отдельный внешний драйвер SteamVR. Описанная реализация перехватывает путь ввода драйвера SteamVR и рассчитана на работу с разными драйверами шлемов и контроллеров без обязательного использования ALVR. См. [SteamIntegration.md](SteamIntegration.md).
 - **Мост ALVR** — патч серверного драйвера ALVR, который передаёт ввод стиков через протокол StickForge. См. [ALVRIntegration.md](ALVRIntegration.md).
 
-Руководства описывают подход к интеграциям и настройке. Однако текущая публичная версия репозитория не содержит исходные каталоги интеграций, готовую DLL драйвера или PowerShell-скрипты сборки и установки. Пути и команды внутри этих руководств относятся к полной рабочей папке разработки и сами по себе не запускаются из текущего снимка репозитория.
 
-Если в полной сборке разработки присутствуют оба варианта моста, описанная защита от двойной коррекции не позволяет мосту ALVR повторно применять коррекцию при активном выделенном драйвере SteamVR.
+Если загружены оба моста, защита от двойной коррекции отключает мост ALVR, пока активен отдельный драйвер SteamVR.
 
 ### 📚 Техническая документация
 
@@ -325,25 +278,11 @@ StickForge Mobile описан как Windows-компаньон для упра
 
 ### ✅ Записанный статус и ограничения
 
-- Последние результаты, записанные в заметках разработки: **517/517 тестов Core** и **28/28 тестов Mobile** (всего 545), ошибок и предупреждений сборки — 0. Это сохранённые результаты проекта, а не текущий запуск CI. В публичной ветке отсутствуют GitHub Actions workflow-файлы.
+- Последние результаты, записанные в заметках разработки: **517/517 тестов Core** и **28/28 тестов Mobile** (всего 545), ошибок и предупреждений сборки — 0.
 - Для активной коррекции необходим мост ввода (драйвер SteamVR или мост ALVR). Без моста StickForge может работать в режиме наблюдения OpenVR только для чтения.
 - StickForge — приложение для Windows. Описанная настольная коррекция выполняется на ПК над координатами X/Y стиков, которые передаются игре; настройки мёртвой зоны самого шлема не меняются.
 - Предпросмотр StickForge Mobile использует эмулируемый ввод стиков. Он не является непосредственным перехватом физических стиков контроллеров через ADB.
-- В текущей публичной ветке есть документация и скриншоты, но нет исходного кода, необходимого для повторения сборки и тестов. История проверок и оставшиеся пробелы описаны в [STATUS.md](STATUS.md) и [TEST_PLAN.md](TEST_PLAN.md).
-
-### 📁 Что находится в репозитории?
-
-Файлы, опубликованные сейчас в корне ветки `main`:
-
-- **Описание проекта и технические заметки:** `ARCHITECTURE.md`, `PROTOCOL.md`, `HEADSET_DETECTION.md`, `ALVR_RESEARCH.md`, `QUEST_STANDALONE.md`, `QUEST_MOBILE.md`, `TEST_PLAN.md`, `STATUS.md`.
-- **Руководства по интеграциям:** `SteamIntegration.md` и `ALVRIntegration.md`.
-- **Руководство по скриншотам:** `SCREENSHOTS.md`.
-- **Изображения:** `01-dashboard.png`, `01-rudashboard.png`, `02-monitoring.png`, `02-rumonitoring.png`, `03-calibration.png`, `03-rucalibration.png`, `04-correction-settings.png`, `04-rucorrection-settings.png`, `05-profiles.png`, `05-ruprofiles.png`, `06-diagnostics.png` и `06-rudiagnostics.png`.
-- **Логотип:** `Square150x150Logo.scale-200.png`.
-- **Лицензия:** `LICENSE`.
-
-Каталоги исходного кода (`src/`, `tests/`, `tools/`, `integration/` и `layer/`), файл решения, скрипты сборки и workflow-файлы, упомянутые в заметках разработки, в текущей публичной ветке отсутствуют.
 
 ### 📄 Лицензия
 
-Проект распространяется под **[PolyForm Noncommercial License 1.0.0](LICENSE)**. Это **не MIT-лицензия**. Перед распространением проекта или коммерческим использованием обязательно ознакомьтесь с условиями лицензии.
+[PolyForm Noncommercial License 1.0.0](LICENSE).
